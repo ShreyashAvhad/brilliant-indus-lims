@@ -1,4 +1,4 @@
-import { toBarFactor, normalizePressureUnit } from "./pressureUnits";
+import { toBarFactor, normalizePressureUnit, pressureUnitLabel } from "./pressureUnits";
 import {
   resultLayout,
   cmcForPoint,
@@ -7,6 +7,51 @@ import {
 } from "./resultTable";
 
 export { cmcForPoint, cmcNumericText, resolveCmcBands };
+
+function getClampedLimits(uucId, originalMin, originalMax, unit = "") {
+  const minNum = Number(originalMin);
+  const maxNum = Number(originalMax);
+  let calcMin = Number.isFinite(minNum) ? minNum : 0;
+  let calcMax = Number.isFinite(maxNum) ? maxNum : 0;
+  const id = String(uucId || "");
+
+  if (/(?:^|[^A-Z0-9])(?:U-)?P-?\d/i.test(id)) {
+    const conversionFactor = toBarFactor(unit || "bar") || 1;
+    const accreditedMinBar = -0.96;
+    const accreditedMaxBar = 1000;
+    if (calcMin * conversionFactor < accreditedMinBar) calcMin = accreditedMinBar / conversionFactor;
+    if (calcMax * conversionFactor > accreditedMaxBar) calcMax = accreditedMaxBar / conversionFactor;
+  }
+
+  // Tapes are U-D23 and U-D24. Accredited length is 0 to 50000 mm (50 m).
+  if (/(?:^|[^A-Z0-9])U-D2[34](?!\d)/i.test(id)) {
+    const unitLower = String(unit || "").trim().toLowerCase();
+    let maxLimit = 50000;
+    if (unitLower === "m" || unitLower.startsWith("metre") || unitLower.startsWith("meter")) maxLimit = 50;
+    else if (unitLower === "cm") maxLimit = 5000;
+    if (calcMax > maxLimit) calcMax = maxLimit;
+    if (calcMin < 0) calcMin = 0;
+  }
+
+  if (/(?:^|[^A-Z0-9])(?:U-)?T-?01(?!\d)/i.test(id)) {
+    if (calcMin < 5) calcMin = 5;
+    if (calcMax > 50) calcMax = 50;
+  }
+  if (/(?:^|[^A-Z0-9])(?:U-)?T-?0(?:2|3|4|5)(?!\d)/i.test(id)) {
+    if (calcMin < -30) calcMin = -30;
+    if (calcMax > 250) calcMax = 250;
+  }
+  if (/(?:^|[^A-Z0-9])(?:U-)?T-?06(?!\d)/i.test(id)) {
+    if (calcMin < 50) calcMin = 50;
+    if (calcMax > 600) calcMax = 600;
+  }
+  if (/(?:^|[^A-Z0-9])(?:U-)?T-?(?:0(?:7|8|9)|1[01])(?!\d)/i.test(id)) {
+    if (calcMin < -90) calcMin = -90;
+    if (calcMax > 1200) calcMax = 1200;
+  }
+
+  return { calcMin, calcMax };
+}
 
 export const READING_ROW_COUNT = 11;
 
@@ -21,8 +66,8 @@ const KILO_OHM = `k${OHM}`;
 const MEGA_OHM = `M${OHM}`;
 const GIGA_OHM = `G${OHM}`;
 
-export const R14_UUC_ID_RE = /U-E09|U-E10|U-E11/i;
-export const R15_UUC_ID_RE = /U-E12|U-E13/i;
+export const R14_UUC_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?E-?(?:09|10|11)(?!\d)/i;
+export const R15_UUC_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?E-?1[23](?!\d)/i;
 
 const r14FixedPoints = [
   { val: 5, unit: MEGA_OHM, cmc: 5 },
@@ -125,6 +170,8 @@ export function manualElectroCustomPoints(customPoints) {
       parameter: point.parameter,
       unit: point.unit,
       value: Number(point.value),
+      valueText: String(point.valueText ?? point.value ?? "").trim(),
+      lc: String(point.lc ?? point.leastCount ?? "").trim(),
     }));
 }
 
@@ -271,7 +318,7 @@ export function isTachometerReadings(readings) {
 }
 
 export function hasReadings(readings) {
-  if (isD20Readings(readings) || isD22Readings(readings) || isD31Readings(readings)) return true;
+  if (isD20Readings(readings) || isD22Readings(readings) || isD31Readings(readings) || isD12Readings(readings)) return true;
   if (Array.isArray(readings)) return readings.length > 0;
   if (readings && Array.isArray(readings.points) && readings.points.length > 0) {
     return true;
@@ -349,6 +396,100 @@ export function isThermoHygrometerRow(row = {}) {
     row.uucData?.remark,
   ];
   return ids.some((id) => String(id || "").toUpperCase().includes("U-T01"));
+}
+
+const T01_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?T-?01(?!\d)/i;
+
+export function isT01Row(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+    T01_ID_RE.test(String(value || "")),
+  );
+}
+
+export const T01_SOURCE_USED =
+  "1) Portable Temperature & Humidity Generator (5 to 50°C & 20 to 98 %RH)";
+
+const THERMAL_T02_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?T-?0(?:2|3|4|5)(?!\d)/i;
+
+export function isThermalT02Row(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+    THERMAL_T02_ID_RE.test(String(value || "")),
+  );
+}
+
+export function isThermalT02Readings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "TEMPERATURE_T02_T05" &&
+      Array.isArray(readings.points),
+  );
+}
+
+const T06_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?T-?06(?!\d)/i;
+
+export function isT06Row(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+    T06_ID_RE.test(String(value || "")),
+  );
+}
+
+export const T06_SOURCE_USED = "1) Black Body Source (50°C To 600 °C)";
+
+export function thermalSourceLines(row = {}) {
+  const minRaw = row.rangeMin ?? row.range_min;
+  const maxRaw = row.rangeMax ?? row.range_max;
+  const min = Number(minRaw);
+  const max = Number(maxRaw);
+  const lines = [];
+  if (Number.isFinite(min) && min < 0) {
+    lines.push("1) Cryogenic Bath (-40°C To Ambient)");
+  }
+  if (Number.isFinite(max) && max > 0) {
+    lines.push(
+      `${lines.length ? "2" : "1"}) Micro Oil Bath (Ambient To 250°C)`,
+    );
+  }
+  return lines;
+}
+
+const THERMAL_T07_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?T-?(?:0(?:7|8|9)|1[01])(?!\d)/i;
+const THERMAL_HIGH_FURNACE_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?T-?(?:09|10)(?!\d)/i;
+
+export function isThermalT07Row(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+    THERMAL_T07_ID_RE.test(String(value || "")),
+  );
+}
+
+const THERMAL_CERTIFICATE_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?T-?\d+(?!\d)/i;
+
+export function isThermalCertificate(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+    THERMAL_CERTIFICATE_ID_RE.test(String(value || "")),
+  );
+}
+
+export function thermalAdvancedSourceLines(row = {}) {
+  const min = Number(row.rangeMin ?? row.range_min);
+  const max = Number(row.rangeMax ?? row.range_max);
+  const lines = [];
+  if (Number.isFinite(min) && min < 0) {
+    lines.push("- ULTRA COOL DRY BLOCK FURNACE (-100 TO AMB °C)");
+  }
+  if (Number.isFinite(max) && max > 0) {
+    lines.push("- TEMP. TEST FURNACE (650°C)");
+  }
+  if (
+    [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+      THERMAL_HIGH_FURNACE_ID_RE.test(String(value || "")),
+    ) &&
+    Number.isFinite(max) &&
+    max > 650
+  ) {
+    lines.push("- TEMP. TEST FURNACE (1200°C)");
+  }
+  return lines;
 }
 
 function rhRangeOf(row = {}) {
@@ -449,14 +590,15 @@ export function formatElectroRangeDisplay(row = {}) {
   const fallbackMin = row.rangeMin ?? row.range_min ?? "";
   const fallbackMax = row.rangeMax ?? row.range_max ?? "";
   if (!String(fallbackMin).trim() && !String(fallbackMax).trim()) return "";
-  return `${fallbackMin} - ${fallbackMax}`;
+  return `${fallbackMin} to ${fallbackMax}`;
 }
 
 export function formatUucRangeDisplay(row = {}, unit = "") {
   if (isR15Row(row) || resultLayout(row.template) === "R-15") {
     const tMin = row.rangeMin ?? row.range_min ?? "";
     const tMax = row.rangeMax ?? row.range_max ?? "";
-    return `${tMin} to ${tMax} min`.replace(/\s+/g, " ").trim();
+    const timerUnit = timerUnitOf(row);
+    return `${tMin} to ${tMax} ${timerUnit}`.replace(/\s+/g, " ").trim();
   }
   if (isR14Row(row) || resultLayout(row.template) === "R-14") {
     const tMin = row.rangeMin ?? row.range_min ?? "";
@@ -488,7 +630,7 @@ export function formatUucRangeDisplay(row = {}, unit = "") {
   const tMin = row.rangeMin ?? row.range_min ?? "";
   const tMax = row.rangeMax ?? row.range_max ?? "";
   const unitText = String(unit || "").trim();
-  return unitText ? `${tMin} – ${tMax} ${unitText}` : `${tMin} – ${tMax}`;
+  return unitText ? `${tMin} to ${tMax} ${unitText}` : `${tMin} to ${tMax}`;
 }
 
 export const VERNIER_ID_RE = /U-D03|U-D04/i;
@@ -942,6 +1084,62 @@ function generateRodReadings(row = {}) {
   return { type: "TWO_COLUMN_RODS", points };
 }
 
+const D12_MIC_OFFSETS = [2.5, 5.1, 7.7, 10.3, 12.9, 15, 17.6, 20.2, 22.8, 25];
+
+export function isD12Readings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "DEPTH_MICROMETER_D12" &&
+      Array.isArray(readings.micPoints),
+  );
+}
+
+function d12Error(maxLimit, lc, decimals) {
+  const maxSteps = Math.floor((maxLimit + lc * 1e-9) / lc);
+  const sign = Math.random() > 0.5 ? 1 : -1;
+  const steps = maxSteps > 0 ? Math.floor(Math.random() * (maxSteps + 1)) : null;
+  const error = steps == null ? maxLimit * sign : steps * lc * sign;
+  return Number(error.toFixed(decimals));
+}
+
+function generateD12Readings(row = {}) {
+  const lcText = String(row.leastCount || row.lc || "0.001");
+  const lcRaw = Number(lcText);
+  const lc = Number.isFinite(lcRaw) && lcRaw > 0 ? lcRaw : 0.001;
+  const lcDecimals = lcText.includes(".") ? lcText.split(".")[1].length : 3;
+  const rods = Array.isArray(row.rods) ? row.rods : [];
+  const primaryRaw = row.rangeMin ?? row.range_min ?? rods[0]?.min;
+  const primaryMin = primaryRaw === "" || primaryRaw == null || !Number.isFinite(Number(primaryRaw))
+    ? 0
+    : Number(primaryRaw);
+  const rawCmc = row.cmc_value || row.cmc || pickCmc(row.uucData);
+  const cmcNum = Number(rawCmc);
+  const cmc = (Number.isFinite(cmcNum) && cmcNum !== 0 ? cmcNum : 1.5).toFixed(1);
+  const micPoints = D12_MIC_OFFSETS.map((offset) => {
+    const stdVal = primaryMin + offset;
+    const error = d12Error(0.005, lc, lcDecimals);
+    return {
+      standard: stdVal.toFixed(lcDecimals),
+      uuc: (stdVal + error).toFixed(lcDecimals),
+      error: error.toFixed(lcDecimals),
+      cmc,
+    };
+  });
+  const extPoints = rods.slice(1).flatMap((rod) => {
+    if (rod?.max === "" || rod?.max == null || !Number.isFinite(Number(rod.max))) return [];
+    const maxVal = Number(rod.max);
+    const error = d12Error(0.005, lc, lcDecimals);
+    return [{
+      standard: maxVal.toFixed(lcDecimals),
+      uuc: "--",
+      error: error.toFixed(lcDecimals),
+      cmc,
+    }];
+  });
+  return { type: "DEPTH_MICROMETER_D12", micPoints, extPoints };
+}
+
 export function isR10Row(row = {}) {
   return resultLayout(row.result_used || row.uucData?.result_used || row.template) === "R-10";
 }
@@ -982,6 +1180,266 @@ function generateR10Readings(row = {}) {
   return readings;
 }
 
+function thermalPointCount(row = {}) {
+  const raw = row.points ?? row.pointCount;
+  const text = String(raw ?? "").trim().toLowerCase();
+  if (text.startsWith("10") || Number(raw) === 10) return 10;
+  return 5;
+}
+
+function ladderHas(list, value) {
+  return list.some((item) => Math.abs(item - value) < 1e-9);
+}
+
+function generateThermalT02Readings(row = {}) {
+  const minRaw = row.rangeMin ?? row.range_min;
+  const maxRaw = row.rangeMax ?? row.range_max;
+  const minRange = Number(minRaw === "" || minRaw == null ? 0 : minRaw);
+  const maxRange = Number(maxRaw === "" || maxRaw == null ? 250 : maxRaw);
+  const { calcMin: safeMin, calcMax: safeMax } = getClampedLimits(
+    row.instrumentId || row.uuc_id || row.uucData?.id,
+    Number.isFinite(minRange) ? minRange : 0,
+    Number.isFinite(maxRange) ? maxRange : 250,
+    row.unit,
+  );
+  const pointsConfig = thermalPointCount(row);
+  const lcStr = String(row.leastCount || row.lc || row.resolution || "0.1").trim() || "0.1";
+  const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 1;
+  const masterDecimals = 3;
+  const maxError = 0.3;
+  const isT05 = [row.instrumentId, row.uuc_id, row.uucData?.id, row.id].some((value) =>
+    /(?:^|[^A-Z0-9])(?:U-)?T-?05(?!\d)/i.test(String(value || "")),
+  );
+  let cmc = 3.06;
+  if (isT05) cmc = 1.3;
+  const stdLadder = [];
+
+  if (safeMin < 0) {
+    if (safeMin <= -30) stdLadder.push(-30);
+    if (safeMin <= -10) stdLadder.push(-10);
+  }
+  if (safeMin <= 0 && safeMax >= 0) stdLadder.push(0);
+
+  const remainingPoints = pointsConfig - stdLadder.length;
+  if (remainingPoints > 0 && safeMax > 0) {
+    const posStep = safeMax / remainingPoints;
+    for (let i = 1; i < remainingPoints; i += 1) {
+      let val = posStep * i;
+      if (safeMax >= 50) val = Math.round(val / 10) * 10;
+      else if (safeMax >= 10) val = Math.round(val / 5) * 5;
+      else val = Math.round(val);
+      if (!ladderHas(stdLadder, val) && val < safeMax && val > 0) stdLadder.push(val);
+    }
+    if (safeMax >= 100 && !ladderHas(stdLadder, 100)) stdLadder.push(100);
+    if (!ladderHas(stdLadder, safeMax)) stdLadder.push(safeMax);
+  }
+
+  stdLadder.sort((a, b) => a - b);
+  if (stdLadder.length > pointsConfig && ladderHas(stdLadder, 0)) {
+    const removable = stdLadder.findIndex(
+      (value) => value > 0 && !ladderHas([100, safeMax], value),
+    );
+    if (removable !== -1) stdLadder.splice(removable, 1);
+  }
+
+  const eligible = Math.max(0, stdLadder.length - 1);
+  const desired = Math.random() > 0.5 ? 3 : Math.floor(stdLadder.length / 2);
+  const target = Math.min(desired, eligible);
+  const errorIndices = [];
+  let guard = 0;
+  while (errorIndices.length < target && guard < 40) {
+    guard += 1;
+    const randIdx = Math.floor(Math.random() * stdLadder.length);
+    if (randIdx !== 0 && !errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+
+  return {
+    type: "TEMPERATURE_T02_T05",
+    points: stdLadder.map((nominal, idx) => {
+      const error = errorIndices.includes(idx)
+        ? Math.random() * maxError * (Math.random() > 0.5 ? 1 : -1)
+        : 0;
+      const uucText = Number(nominal).toFixed(lcDecimalsUUC);
+      const masterText = (Number(nominal) + error).toFixed(masterDecimals);
+      return {
+        setpoint: String(nominal),
+        uucReading: uucText,
+        masterReading: masterText,
+        error: Math.abs(error).toFixed(masterDecimals),
+        cmc: cmc.toFixed(2),
+      };
+    }),
+  };
+}
+
+function generateT06Readings(row = {}) {
+  const pointsConfig = thermalPointCount(row);
+  const lcStr = String(row.leastCount || row.lc || row.resolution || "0.1").trim() || "0.1";
+  const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 1;
+  const masterDecimals = 2;
+  const maxError = 1;
+  const cmc = 4.32;
+  const minRaw = row.rangeMin ?? row.range_min;
+  const maxRaw = row.rangeMax ?? row.range_max;
+  const parsedMin = Number(minRaw === "" || minRaw == null || Number(minRaw) === 0 ? 50 : minRaw);
+  const parsedMax = Number(maxRaw === "" || maxRaw == null || Number(maxRaw) === 0 ? 600 : maxRaw);
+  const { calcMin: safeMin, calcMax: safeMax } = getClampedLimits(
+    row.instrumentId || row.uuc_id || row.uucData?.id,
+    Number.isFinite(parsedMin) ? parsedMin : 50,
+    Number.isFinite(parsedMax) ? parsedMax : 600,
+    row.unit,
+  );
+  const recommended = pointsConfig === 10
+    ? [50, 100, 200, 250, 300, 350, 400, 450, 500, 600]
+    : [50, 150, 300, 450, 600];
+  const stdLadder = recommended.filter((value) => value >= safeMin && value <= safeMax);
+  if (!stdLadder.includes(safeMin) && safeMin >= 0) stdLadder.push(safeMin);
+  if (!stdLadder.includes(safeMax)) stdLadder.push(safeMax);
+  if (stdLadder.length < pointsConfig && safeMax > safeMin) {
+    const step = (safeMax - safeMin) / pointsConfig;
+    for (let i = 1; i < pointsConfig; i += 1) {
+      if (stdLadder.length >= pointsConfig) break;
+      let val = safeMin + step * i;
+      if (safeMax >= 100) val = Math.round(val / 10) * 10;
+      else if (safeMax >= 20) val = Math.round(val / 5) * 5;
+      else val = Math.round(val);
+      if (!stdLadder.includes(val) && val > safeMin && val < safeMax) stdLadder.push(val);
+    }
+  }
+  if (stdLadder.length < pointsConfig && safeMax > safeMin) {
+    const snap = safeMax >= 100 ? 10 : safeMax >= 20 ? 5 : 1;
+    for (let val = snap * Math.ceil((safeMin + snap) / snap); val < safeMax && stdLadder.length < pointsConfig; val += snap) {
+      if (!stdLadder.includes(val) && val > safeMin) stdLadder.push(val);
+    }
+  }
+  stdLadder.sort((a, b) => a - b);
+  while (stdLadder.length > pointsConfig) {
+    const midIdx = Math.floor(stdLadder.length / 2);
+    if (midIdx <= 0 || midIdx >= stdLadder.length - 1) break;
+    stdLadder.splice(midIdx, 1);
+  }
+  const eligible = Math.max(0, stdLadder.length - 1);
+  const desired = Math.random() > 0.5 ? 3 : Math.floor(stdLadder.length / 2);
+  const target = Math.min(desired, eligible);
+  const errorIndices = [];
+  let guard = 0;
+  while (errorIndices.length < target && guard < 40) {
+    guard += 1;
+    const randIdx = Math.floor(Math.random() * stdLadder.length);
+    if (randIdx !== 0 && !errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  return {
+    type: "TEMPERATURE_T02_T05",
+    points: stdLadder.map((nominal, idx) => {
+      const error = errorIndices.includes(idx)
+        ? Math.random() * maxError * (Math.random() > 0.5 ? 1 : -1)
+        : 0;
+      return {
+        setpoint: String(nominal),
+        uucReading: Number(nominal).toFixed(lcDecimalsUUC),
+        masterReading: (Number(nominal) + error).toFixed(masterDecimals),
+        error: Math.abs(error).toFixed(masterDecimals),
+        cmc: cmc.toFixed(masterDecimals),
+      };
+    }),
+  };
+}
+
+const THERMAL_T07_STANDARDS = [-90, -60, -40, -10, 0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000, 1100, 1200];
+
+function thermalT07ErrorLimit(value) {
+  if (value >= -50 && value <= 50) return 0.01;
+  if (value >= -90 && value < -50) return 0.15;
+  if (value > 50 && value <= 400) return 0.15;
+  if (value > 400 && value <= 600) return 0.3;
+  return 0.4;
+}
+
+function generateThermalT07Readings(row = {}) {
+  const minRaw = row.rangeMin ?? row.range_min;
+  const maxRaw = row.rangeMax ?? row.range_max;
+  const parsedMin = Number(minRaw === "" || minRaw == null ? 0 : minRaw);
+  const parsedMax = Number(maxRaw === "" || maxRaw == null ? 0 : maxRaw);
+  const { calcMin: minRange, calcMax: maxRange } = getClampedLimits(
+    row.instrumentId || row.uuc_id || row.uucData?.id,
+    Number.isFinite(parsedMin) ? parsedMin : 0,
+    Number.isFinite(parsedMax) ? parsedMax : 0,
+    row.unit,
+  );
+  const pointsConfig = thermalPointCount(row);
+  const lcStr = String(row.leastCount || row.lc || row.resolution || "0.1").trim() || "0.1";
+  const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 1;
+  const masterDecimals = 3;
+  const cmcRaw = row.cmc_value ?? row.cmcValue ?? row.cmc;
+  const cmcNum = Number(cmcRaw);
+  const cmcVal = cmcRaw != null && cmcRaw !== "" && Number.isFinite(cmcNum) && cmcNum !== 0
+    ? cmcNum
+    : 0.001;
+  const availablePoints = THERMAL_T07_STANDARDS.filter((value) => value >= minRange && value <= maxRange);
+  const stdLadder = [];
+  const preferredNegs = [-90, -40, -10].filter((value) => availablePoints.includes(value));
+  const negTarget = pointsConfig === 10 ? 3 : 2;
+  for (let i = 0; i < preferredNegs.length && stdLadder.length < negTarget; i += 1) {
+    stdLadder.push(preferredNegs[i]);
+  }
+  if (minRange < 0 && availablePoints.includes(minRange) && !stdLadder.includes(minRange)) {
+    if (stdLadder.length > 0) {
+      stdLadder.sort((a, b) => a - b);
+      stdLadder[0] = minRange;
+    } else {
+      stdLadder.push(minRange);
+    }
+  }
+  if (availablePoints.includes(0)) stdLadder.push(0);
+  if (maxRange > 0 && availablePoints.includes(maxRange)) stdLadder.push(maxRange);
+  const posPool = availablePoints.filter((value) => value > 0 && !stdLadder.includes(value));
+  const remainingNeeded = pointsConfig - stdLadder.length;
+  if (remainingNeeded > 0 && posPool.length > 0) {
+    const step = Math.max(1, Math.floor(posPool.length / remainingNeeded));
+    for (let i = 0; i < posPool.length && stdLadder.length < pointsConfig; i += step) {
+      stdLadder.push(posPool[i]);
+    }
+  }
+  while (stdLadder.length < pointsConfig && availablePoints.length > stdLadder.length) {
+    const missing = availablePoints.find((value) => !stdLadder.includes(value));
+    if (missing === undefined) break;
+    stdLadder.push(missing);
+  }
+  while (stdLadder.length > pointsConfig) {
+    stdLadder.sort((a, b) => a - b);
+    const midIdx = Math.floor(stdLadder.length / 2);
+    if (midIdx <= 0 || midIdx >= stdLadder.length - 1) break;
+    stdLadder.splice(midIdx, 1);
+  }
+  stdLadder.sort((a, b) => a - b);
+  const eligible = Math.max(0, stdLadder.length - 1);
+  const desired = Math.random() > 0.5 ? 3 : Math.floor(stdLadder.length / 2);
+  const target = Math.min(desired, eligible);
+  const errorIndices = [];
+  let guard = 0;
+  while (errorIndices.length < target && guard < 40) {
+    guard += 1;
+    const randIdx = Math.floor(Math.random() * Math.max(stdLadder.length, 1));
+    if (randIdx !== 0 && !errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  return {
+    type: "TEMPERATURE_T02_T05",
+    points: stdLadder.map((nominal, idx) => {
+      const maxError = thermalT07ErrorLimit(nominal);
+      const error = errorIndices.includes(idx)
+        ? Math.random() * maxError * (Math.random() > 0.5 ? 1 : -1)
+        : 0;
+      return {
+        setpoint: String(nominal),
+        uucReading: Number(nominal).toFixed(lcDecimalsUUC),
+        masterReading: (Number(nominal) + error).toFixed(masterDecimals),
+        error: Math.abs(error).toFixed(masterDecimals),
+        cmc: cmcVal.toFixed(masterDecimals),
+      };
+    }),
+  };
+}
+
 export function isR10Readings(readings) {
   return (
     Array.isArray(readings) &&
@@ -999,6 +1457,12 @@ function electroLayoutOf(row = {}) {
   if (
     fromTemplate === "E01" ||
     fromTemplate === "E02" ||
+    fromTemplate === "E03" ||
+    fromTemplate === "E04" ||
+    fromTemplate === "E05" ||
+    fromTemplate === "E06" ||
+    fromTemplate === "E07" ||
+    fromTemplate === "E08" ||
     fromTemplate === "R-11" ||
     fromTemplate === "R-12" ||
     fromTemplate === "R-14" ||
@@ -1016,6 +1480,12 @@ export function electroTemplateCode(value) {
   if (
     layout === "E01" ||
     layout === "E02" ||
+    layout === "E03" ||
+    layout === "E04" ||
+    layout === "E05" ||
+    layout === "E06" ||
+    layout === "E07" ||
+    layout === "E08" ||
     layout === "R-11" ||
     layout === "R-12" ||
     layout === "R-14" ||
@@ -1115,9 +1585,12 @@ export function inferElectroTemplate(row = {}, incoming = {}) {
   const ids = electroIdentityTexts(row, incoming);
   if (ids.some((id) => /U-E01/i.test(String(id || "")))) return "E01";
   if (ids.some((id) => /U-E02/i.test(String(id || "")))) return "E02";
-  if (ids.some((id) => /U-E03|U-E04|U-E05|U-E06/i.test(String(id || "")))) {
-    return "R-12";
-  }
+  if (ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?03(?!\d)/i.test(String(id || "")))) return "E03";
+  if (ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?04(?!\d)/i.test(String(id || "")))) return "E04";
+  if (ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?05(?!\d)/i.test(String(id || "")))) return "E05";
+  if (ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?06(?!\d)/i.test(String(id || "")))) return "E06";
+  if (ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?07(?!\d)/i.test(String(id || "")))) return "E07";
+  if (ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?08(?!\d)/i.test(String(id || "")))) return "E08";
   const current = electroTemplateCode(row.template);
   const next = electroTemplateCode(
     incoming.template ||
@@ -1129,6 +1602,12 @@ export function inferElectroTemplate(row = {}, incoming = {}) {
   if (
     current === "E01" ||
     current === "E02" ||
+    current === "E03" ||
+    current === "E04" ||
+    current === "E05" ||
+    current === "E06" ||
+    current === "E07" ||
+    current === "E08" ||
     current === "R-12" ||
     current === "R-14" ||
     current === "R-15"
@@ -1149,6 +1628,12 @@ export function persistElectroResultUsed(template, incomingResultUsed) {
   if (
     (code === "E01" ||
       code === "E02" ||
+      code === "E03" ||
+      code === "E04" ||
+      code === "E05" ||
+      code === "E06" ||
+      code === "E07" ||
+      code === "E08" ||
       code === "R-12" ||
       code === "R-14" ||
       code === "R-15") &&
@@ -1163,6 +1648,7 @@ export function persistElectroResultUsed(template, incomingResultUsed) {
     return code;
   }
   if (code === "R-12" && !incomingResultUsed) return "R-12";
+  if ((code === "E03" || code === "E04" || code === "E05" || code === "E06" || code === "E07" || code === "E08") && (next === "R-12" || !next)) return code;
   return incomingResultUsed || code || "";
 }
 
@@ -1176,6 +1662,73 @@ export function isE01Row(row = {}) {
 
 export function isE02Row(row = {}) {
   return electroLayoutOf(row) === "E02";
+}
+
+const MULTIMETER_CERT_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?E-?0[1-6](?!\d)/i;
+
+export function isMultimeterCertificate(row = {}) {
+  return [
+    row.instrumentId,
+    row.uuc_id,
+    row.uucData?.id,
+    row.id,
+    row.template,
+    row.result_used,
+  ].some((value) => MULTIMETER_CERT_ID_RE.test(String(value || "")));
+}
+
+export const MULTIMETER_STANDARD_EQUIPMENT = [
+  {
+    sr_no: "1",
+    name: "5.5 Multifunction Calibrator With Current Coil",
+    make: "Zeal",
+    id_no: "201402601/ BI/MFC/82 & BI/CC/83",
+    cert_no: "11/08(2025-2026)",
+    cal_date: "03.11.2025 To 04.11.2025",
+    due_date: "02.11.2026",
+    cal_agency: "Zeal CC-3385",
+  },
+  {
+    sr_no: "2",
+    name: "Decade Resistance Box",
+    make: "Zeal",
+    id_no: "201403602/ BI/DRB/84",
+    cert_no: "11/12(2025-2026)",
+    cal_date: "04.11.2025",
+    due_date: "03.11.2026",
+    cal_agency: "Zeal CC-3385",
+  },
+];
+
+export function electroInstrumentKind(row = {}) {
+  const values = [row.instrumentId, row.uuc_id, row.uucData?.id, row.id, row.template];
+  const matches = (pattern) => values.some((value) => pattern.test(String(value || "")));
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?0[34](?!\d)/i)) return "voltmeter";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?0[56](?!\d)/i)) return "ammeter";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?0[78](?!\d)/i)) return "low-resistance";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?0[12](?!\d)/i)) return "multimeter";
+  return "";
+}
+
+export function dedicatedElectroParameter(row = {}) {
+  const values = [row.instrumentId, row.uuc_id, row.uucData?.id, row.id];
+  const matches = (pattern) => values.some((value) => pattern.test(String(value || "")));
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?03(?!\d)/i)) return "AC VOLTAGE (50 Hz)";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?04(?!\d)/i)) return "DC VOLTAGE";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?05(?!\d)/i)) return "AC CURRENT(50 Hz)";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?06(?!\d)/i)) return "DC CURRENT";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?0[78](?!\d)/i)) return LOW_OHM_PARAMETER;
+  return "";
+}
+
+export function dedicatedElectroDescription(row = {}) {
+  const values = [row.instrumentId, row.uuc_id, row.uucData?.id, row.id];
+  const matches = (pattern) => values.some((value) => pattern.test(String(value || "")));
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?03(?!\d)/i)) return "Voltmeter (AC)";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?04(?!\d)/i)) return "Voltmeter (DC)";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?05(?!\d)/i)) return "Ammeter (AC)";
+  if (matches(/(?:^|[^A-Z0-9])(?:U-)?E-?06(?!\d)/i)) return "Ammeter (DC)";
+  return "";
 }
 
 export function isR15Row(row = {}) {
@@ -1211,6 +1764,13 @@ export function isR14Row(row = {}) {
 }
 
 export function isR12Row(row = {}) {
+  if (
+    electroInstrumentKind(row) === "voltmeter" ||
+    electroInstrumentKind(row) === "ammeter" ||
+    electroInstrumentKind(row) === "low-resistance"
+  ) {
+    return false;
+  }
   if (isR14Row(row) || isR14Instrument(row) || isR15Row(row) || isR15Instrument(row)) {
     return false;
   }
@@ -1218,21 +1778,14 @@ export function isR12Row(row = {}) {
   if (resultLayout(row.result_used || row.uucData?.result_used) === "R-12") {
     return true;
   }
-  const ids = [
-    row.uuc_id,
-    row.instrumentId,
-    row.descriptionOfUUC,
-    row.uucData?.id,
-    row.uucData?.remark,
-  ];
-  return ids.some((id) => /U-E03|U-E04|U-E05|U-E06/i.test(String(id || "")));
+  return false;
 }
 
 export function isElectroTechnicalRow(row = {}) {
   const layout = electroLayoutOf(row);
-  if (layout === "R-11" || layout === "E01" || layout === "E02") return true;
+  if (layout === "R-11" || layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06" || layout === "E07" || layout === "E08") return true;
   const template = String(row.template || "").trim().toUpperCase();
-  if (["E01", "E02", "R-11", "E-01", "E-02"].includes(template)) return true;
+  if (["E01", "E02", "E03", "E04", "E05", "E06", "E07", "E08", "R-11", "E-01", "E-02", "E-03", "E-04", "E-05", "E-06", "E-07", "E-08"].includes(template)) return true;
   const ids = [
     row.uuc_id,
     row.instrumentId,
@@ -1240,29 +1793,38 @@ export function isElectroTechnicalRow(row = {}) {
     row.uucData?.id,
     row.uucData?.remark,
   ];
-  return ids.some((id) => /U-E01|U-E02/i.test(String(id || "")));
+  return ids.some((id) => /(?:^|[^A-Z0-9])(?:U-)?E-?0[1-8](?!\d)/i.test(String(id || "")));
 }
 
 export function isR15Readings(readings) {
-  return Boolean(
-    readings &&
-      !Array.isArray(readings) &&
-      Array.isArray(readings.points) &&
-      readings.points.some(
-        (point) =>
-          point &&
-          (point.min != null || point.uucSec != null || point.refSec != null),
-      ),
+  if (!readings || Array.isArray(readings)) return false;
+  if (String(readings.type || "").toUpperCase() === "TIMER") return true;
+  return (
+    Array.isArray(readings.points) &&
+    readings.points.some(
+      (point) =>
+        point &&
+        (point.setpointSec != null ||
+          point.min != null ||
+          point.uucSec != null ||
+          point.refSec != null),
+    )
   );
 }
 
 export function r15ReadingOf(readings) {
   if (isR15Readings(readings)) {
+    const points = Array.isArray(readings.points) ? readings.points : [];
+    const legacyMinutes = points.some(
+      (point) => point?.min != null && point?.setpointSec == null,
+    );
     return {
-      points: Array.isArray(readings.points) ? readings.points : [],
+      type: readings.type || "TIMER",
+      unit: readings.unit || (legacyMinutes ? "min" : "sec"),
+      points,
     };
   }
-  return { points: [] };
+  return { type: "TIMER", unit: "sec", points: [] };
 }
 
 export function isR14Readings(readings) {
@@ -1293,7 +1855,7 @@ export function r14ReadingOf(readings) {
 }
 
 export function isR12Readings(readings) {
-  if (isR15Readings(readings) || isTachometerReadings(readings) || isVernierReadings(readings) || isDimensionalUmReadings(readings) || isAngularReadings(readings) || isD09Readings(readings) || isRodReadings(readings) || isD17Readings(readings) || isTapeReadings(readings) || isD25Readings(readings) || isUtgReadings(readings) || isD42Readings(readings) || isD18Readings(readings) || isD19Readings(readings) || isD20Readings(readings) || isD21Readings(readings) || isD22Readings(readings) || isD31Readings(readings) || isD32Readings(readings)) {
+  if (isR15Readings(readings) || isTachometerReadings(readings) || isVernierReadings(readings) || isDimensionalUmReadings(readings) || isAngularReadings(readings) || isD09Readings(readings) || isRodReadings(readings) || isD17Readings(readings) || isTapeReadings(readings) || isD25Readings(readings) || isUtgReadings(readings) || isD42Readings(readings) || isD18Readings(readings) || isD19Readings(readings) || isD20Readings(readings) || isD21Readings(readings) || isD22Readings(readings) || isD31Readings(readings) || isD32Readings(readings) || isD41Readings(readings) || isD27Readings(readings) || isD37Readings(readings) || isD12Readings(readings) || isGaugeP01Readings(readings) || isTransmitterReadings(readings) || isThermalT02Readings(readings)) {
     return false;
   }
   if (readings && !Array.isArray(readings) && Array.isArray(readings.points)) {
@@ -1340,7 +1902,104 @@ export function r12ReadingOf(readings) {
   return { parameter: "", unit: "", rangeMax: "", points: [] };
 }
 
+export function isMultimeterReadings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "ELECTRICAL_MULTIMETER" &&
+      readings.groupedData &&
+      typeof readings.groupedData === "object",
+  );
+}
+
+export function isLowResistanceReadings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "LOW_RESISTANCE" &&
+      readings.groupedData &&
+      typeof readings.groupedData === "object",
+  );
+}
+
+export const LOW_OHM_PARAMETER = "DC Resistance (4 Wire)";
+export const LOW_OHM_UNITS = [
+  `\u00B5${OHM}`,
+  `m${OHM}`,
+  OHM,
+  `k${OHM}`,
+  `M${OHM}`,
+  `G${OHM}`,
+];
+
+function lowOhmUnitFactor(unit) {
+  const raw = String(unit || "");
+  const text = raw
+    .replace(/\u03BC/g, "\u00B5")
+    .replace(/\u2126/g, OHM)
+    .replace(/ohm/gi, OHM);
+  if (text.includes(`\u00B5${OHM}`) || /^u|micro/i.test(raw)) return 1e-6;
+  if (text.includes(`G${OHM}`) || text.startsWith("G")) return 1e9;
+  if (text.includes(`M${OHM}`) || text.startsWith("M")) return 1e6;
+  if (text.includes(`k${OHM}`) || text.startsWith("k")) return 1e3;
+  if (text.includes(`m${OHM}`) || text.startsWith("m")) return 1e-3;
+  return 1;
+}
+
+function lowResistanceOhms(value, unit) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return NaN;
+  return num * lowOhmUnitFactor(unit);
+}
+
+export function isLowResistanceCertificate(row = {}) {
+  return [
+    row.instrumentId,
+    row.uuc_id,
+    row.uucData?.id,
+    row.id,
+    row.template,
+    row.result_used,
+  ].some((value) => /(?:^|[^A-Z0-9])(?:U-)?E-?0[78](?!\d)/i.test(String(value || "")));
+}
+
+export function lowResistanceMasters(source = {}) {
+  const readings = source.readings || source.calibrationData;
+  let maxOhms = Number(readings?.maxRangeOhms);
+  if (!Number.isFinite(maxOhms) && Array.isArray(source.customPoints)) {
+    const values = source.customPoints
+      .map((point) => lowResistanceOhms(point?.value, point?.unit))
+      .filter((value) => Number.isFinite(value));
+    maxOhms = values.length ? Math.max(...values) : NaN;
+  }
+  const decade = {
+    sr_no: "1",
+    name: "Decade Resistance Box",
+    make: "Zeal",
+    id_no: "201403602/ BI/DRB/84",
+    cert_no: "11/12(2025-2026)",
+    cal_date: "04.11.2025",
+    due_date: "03.11.2026",
+    cal_agency: "Zeal CC-3385",
+    range_text: "",
+  };
+  const fourWire = {
+    sr_no: "2",
+    name: "4 Wire Low Resistance Standard",
+    make: "-",
+    id_no: "-",
+    cert_no: "-",
+    cal_date: "-",
+    due_date: "-",
+    cal_agency: "-",
+    range_text: "",
+  };
+  if (Number.isFinite(maxOhms) && maxOhms <= 1) return [decade, fourWire];
+  return [decade];
+}
+
 export function isElectroReadings(readings) {
+  if (isLowResistanceReadings(readings) || isMultimeterReadings(readings)) return true;
   if (isR12Readings(readings) || isR14Readings(readings) || isR15Readings(readings) || isTachometerReadings(readings)) {
     return false;
   }
@@ -1411,82 +2070,139 @@ function mapElectroPoint(point = {}) {
   };
 }
 
-function electroLcDecimals(row = {}) {
-  return lcDecimals(row.leastCount || row.lc || row.resolution || "0.01");
+function multimeterErrorPercent(param, unit, maxRange) {
+  const p = String(param || "").toUpperCase();
+  const u = String(unit || "").toLowerCase();
+  if (p.includes("VOLTAGE") || p.includes("MV") || p.includes("V")) {
+    if (u === "mv") return maxRange <= 500 ? 0.08 : 0.8;
+    if (u === "v" || u === "kv") return maxRange <= 100 ? 0.05 : 0.08;
+  }
+  if (p.includes("CURRENT") || p.includes("MA") || p.includes("A")) {
+    if (p.includes("AC")) return 0.15;
+    if (p.includes("DC")) return 0.09;
+  }
+  if (p.includes("RESISTANCE") || u.includes("ohm") || u.includes("ω")) return 0.5;
+  return 0.1;
 }
 
 function generateE01E02Readings(row = {}) {
-  const accuracy = electroAccuracyOf(row);
-  const lcDec = electroLcDecimals(row);
-  const cloned = eTechBaseConfig.map((group) => ({
-    parameter: group.parameter,
-    tiers: group.tiers.map((tier) => ({
-      unit: tier.unit,
-      basePoints: [...tier.basePoints],
-    })),
-  }));
-  // Read a snapshot only. Never push baseline points into row.customPoints.
-  const customPointsSnapshot = manualElectroCustomPoints(row.customPoints);
-  for (const custom of customPointsSnapshot) {
-    const value = Number(custom?.value);
-    if (!Number.isFinite(value)) continue;
-    const wantedParam = String(custom.parameter || "").trim();
-    const wantedUnit = normalizeElectroUnit(custom.unit);
-    let group = cloned.find(
-      (item) =>
-        String(item.parameter || "").trim().toUpperCase() ===
-        wantedParam.toUpperCase(),
-    );
-    if (!group) {
-      group = { parameter: wantedParam, tiers: [] };
-      cloned.push(group);
+  const cmcNumber = Number(row.cmc_value || row.cmcValue || row.cmc || row.cmc_min || 0.26);
+  const cmcText = (Number.isFinite(cmcNumber) ? cmcNumber : 0.26).toFixed(2);
+  const ranges = manualElectroCustomPoints(row.customPoints);
+  const groupedData = {};
+
+  ranges.forEach((rangeObj) => {
+    const label = String(rangeObj.parameter || "").trim();
+    const maxRange = Number(rangeObj.value);
+    if (!label || !Number.isFinite(maxRange)) return;
+    const lcStr = String(rangeObj.lc || "0.001").trim();
+    const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 0;
+    const masterDecimals = lcDecimalsUUC + 1;
+    const percentLimit = multimeterErrorPercent(label, rangeObj.unit, maxRange) / 100;
+    const paramKey =
+      Object.keys(groupedData).find(
+        (key) => key.toUpperCase() === label.toUpperCase(),
+      ) || label;
+    if (!groupedData[paramKey]) groupedData[paramKey] = [];
+
+    const percentages = [0.1, 0.5, 0.9];
+    const numErrors = Math.random() > 0.5 ? 2 : 1;
+    const errorIndices = [];
+    while (errorIndices.length < numErrors) {
+      const pick = Math.floor(Math.random() * percentages.length);
+      if (!errorIndices.includes(pick)) errorIndices.push(pick);
     }
-    let tier = group.tiers.find(
-      (item) => normalizeElectroUnit(item.unit) === wantedUnit,
-    );
-    if (!tier) {
-      tier = { unit: wantedUnit || custom.unit, basePoints: [] };
-      group.tiers.push(tier);
-    }
-    if (!tier.basePoints.some((point) => Number(point) === value)) {
-      tier.basePoints.push(value);
-    }
-  }
-  return cloned.map((group) => ({
-    parameter: group.parameter,
-    tiers: group.tiers.map((tier) => {
-      const uniquePoints = Array.from(
-        new Set(
-          (tier.basePoints || [])
-            .map((point) => Number(point))
-            .filter((point) => Number.isFinite(point)),
-        ),
-      ).sort((a, b) => a - b);
+
+    const points = percentages.map((percent, idx) => {
+      const nominal = maxRange * percent;
+      const maxAbsoluteDeviation = nominal * percentLimit;
+      let deviation = 0;
+      if (errorIndices.includes(idx)) {
+        deviation = Math.random() * maxAbsoluteDeviation * (Math.random() > 0.5 ? 1 : -1);
+      }
+      const uucVal = nominal;
+      const masterVal = uucVal + deviation;
       return {
-        unit: tier.unit,
-        points: uniquePoints.map((pointVal) => {
-          const nominal = Number(pointVal);
-          const maxError = nominal * (Number(accuracy) / 100);
-          const calVal = nominal;
-          const stdVal = nominal;
-          const uucVal = nominal + (Math.random() * (2 * maxError) - maxError);
-          const dev = uucVal - stdVal;
-          const cmc = getTechCmc(group.parameter, tier.unit, nominal);
-          return {
-            cal: Number(calVal.toFixed(lcDec)),
-            std: Number(stdVal.toFixed(lcDec + 2)),
-            uuc: Number(uucVal.toFixed(lcDec)),
-            dev: Number(dev.toFixed(lcDec + 2)),
-            cmc,
-            uucVal: Number(uucVal.toFixed(lcDec)),
-            stdVal: Number(stdVal.toFixed(lcDec + 2)),
-            deviation: Number(dev.toFixed(lcDec + 2)),
-            pointCmc: cmc,
-          };
-        }),
+        setpoint: nominal,
+        uucReading: uucVal.toFixed(lcDecimalsUUC),
+        masterReading: masterVal.toFixed(masterDecimals),
+        deviation: deviation.toFixed(masterDecimals),
+        cmc: cmcText,
       };
-    }),
-  }));
+    });
+
+    groupedData[paramKey].push({
+      rangeMax: maxRange,
+      unit: rangeObj.unit,
+      lc: lcStr,
+      points,
+    });
+  });
+
+  return {
+    type: "ELECTRICAL_MULTIMETER",
+    groupedData,
+  };
+}
+
+function generateE03E04Readings(row = {}) {
+  const cmcNumber = Number(row.cmc_value || row.cmcValue || row.cmc || row.cmc_min || 0.55);
+  const cmcVal = (Number.isFinite(cmcNumber) ? cmcNumber : 0.55).toFixed(2);
+  const ranges = manualElectroCustomPoints(row.customPoints);
+  const groupedData = {};
+
+  ranges.forEach((rangeObj) => {
+    const label = String(rangeObj.parameter || "").trim();
+    const maxRange = Number(rangeObj.value);
+    if (!label || !Number.isFinite(maxRange)) return;
+    const lcStr = String(rangeObj.lc || "0.01").trim();
+    const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 0;
+    const masterDecimals = 2;
+    const percentLimit = multimeterErrorPercent(label, rangeObj.unit, maxRange) / 100;
+    const paramKey =
+      Object.keys(groupedData).find(
+        (key) => key.toUpperCase() === label.toUpperCase(),
+      ) || label;
+    if (!groupedData[paramKey]) groupedData[paramKey] = [];
+
+    const percentages = [0.1, 0.3, 0.5, 0.8, 1];
+    const numErrors = Math.random() > 0.5 ? 2 : 1;
+    const errorIndices = [];
+    while (errorIndices.length < numErrors) {
+      const pick = Math.floor(Math.random() * percentages.length);
+      if (!errorIndices.includes(pick)) errorIndices.push(pick);
+    }
+
+    const points = percentages.map((percent, idx) => {
+      const nominal = maxRange * percent;
+      const maxAbsoluteDeviation = nominal * percentLimit;
+      let deviation = 0;
+      if (errorIndices.includes(idx)) {
+        deviation = Math.random() * maxAbsoluteDeviation * (Math.random() > 0.5 ? 1 : -1);
+      }
+      const masterVal = nominal;
+      const uucVal = masterVal + deviation;
+      return {
+        setpoint: nominal,
+        masterReading: masterVal.toFixed(masterDecimals),
+        uucReading: uucVal.toFixed(lcDecimalsUUC),
+        deviation: deviation.toFixed(masterDecimals),
+        cmc: cmcVal,
+      };
+    });
+
+    groupedData[paramKey].push({
+      rangeMax: maxRange,
+      unit: rangeObj.unit,
+      lc: lcStr,
+      points,
+    });
+  });
+
+  return {
+    type: "ELECTRICAL_MULTIMETER",
+    groupedData,
+  };
 }
 
 function generateR11ElectroReadings(row = {}) {
@@ -1529,8 +2245,127 @@ function generateR11ElectroReadings(row = {}) {
   return groups;
 }
 
+function lowOhmApplicablePoints(rangeInOhms) {
+  const micro = `\u00B5${OHM}`;
+  const milli = `m${OHM}`;
+  const point = (stdVal, stdUnit, ohms, cmc) => ({ stdVal, stdUnit, ohms, cmc });
+  if (rangeInOhms <= 200e-6) {
+    return [
+      point(10, micro, 10e-6, 6.52),
+      point(50, micro, 50e-6, 1.33),
+      point(100, micro, 100e-6, 0.65),
+    ].filter((pt) => pt.ohms <= rangeInOhms + 1e-15);
+  }
+  if (rangeInOhms <= 2e-3) {
+    return [
+      point(10, micro, 10e-6, 6.52),
+      point(50, micro, 50e-6, 1.33),
+      point(100, micro, 100e-6, 0.65),
+      point(1, milli, 1e-3, 1.4),
+    ];
+  }
+  if (rangeInOhms <= 20e-3) {
+    return [
+      point(50, micro, 50e-6, 1.33),
+      point(100, micro, 100e-6, 0.65),
+      point(1, milli, 1e-3, 1.4),
+      point(10, milli, 10e-3, 0.19),
+    ];
+  }
+  if (rangeInOhms <= 200e-3) {
+    return [
+      point(100, micro, 100e-6, 0.65),
+      point(1, milli, 1e-3, 1.4),
+      point(10, milli, 10e-3, 0.19),
+      point(100, milli, 100e-3, 0.16),
+    ];
+  }
+  if (rangeInOhms <= 2) {
+    return [
+      point(1, milli, 1e-3, 1.4),
+      point(10, milli, 10e-3, 0.19),
+      point(100, milli, 100e-3, 0.16),
+      point(1, OHM, 1, 1.4),
+    ].filter((pt) => pt.ohms <= rangeInOhms + 1e-15);
+  }
+  const decades = [];
+  let currentDecade = 10;
+  while (currentDecade <= rangeInOhms && currentDecade <= 1e9) {
+    let stdUnit = OHM;
+    let stdVal = currentDecade;
+    let cmc = 0.05;
+    if (currentDecade >= 1e9) {
+      stdUnit = `G${OHM}`;
+      stdVal = currentDecade / 1e9;
+      cmc = 0.5;
+    } else if (currentDecade >= 1e6) {
+      stdUnit = `M${OHM}`;
+      stdVal = currentDecade / 1e6;
+      cmc = 0.1;
+    } else if (currentDecade >= 1e3) {
+      stdUnit = `k${OHM}`;
+      stdVal = currentDecade / 1e3;
+      cmc = 0.05;
+    }
+    decades.push(point(stdVal, stdUnit, currentDecade, cmc));
+    currentDecade *= 10;
+  }
+  return decades;
+}
+
+function generateLowResistanceReadings(row = {}) {
+  const ranges = manualElectroCustomPoints(row.customPoints)
+    .slice()
+    .sort((a, b) => lowResistanceOhms(a.value, a.unit) - lowResistanceOhms(b.value, b.unit));
+  const groupedData = {};
+  const rangeOhms = [];
+  ranges.forEach((rangeObj) => {
+    const param = String(rangeObj.parameter || LOW_OHM_PARAMETER).trim() || LOW_OHM_PARAMETER;
+    const rangeUnit = String(rangeObj.unit || `m${OHM}`);
+    const rangeValStr = String(rangeObj.valueText || rangeObj.value);
+    const rangeVal = Number(rangeValStr);
+    const rangeInOhms = lowResistanceOhms(rangeVal, rangeUnit);
+    if (!Number.isFinite(rangeInOhms)) return;
+    rangeOhms.push(rangeInOhms);
+    const lcDecimals = rangeValStr.includes(".") ? rangeValStr.split(".")[1].length : 0;
+    const errorDecimals = lcDecimals > 2 ? lcDecimals - 1 : lcDecimals;
+    const factor = lowOhmUnitFactor(rangeUnit);
+    const pointsByUnit = {};
+    lowOhmApplicablePoints(rangeInOhms).forEach((pt) => {
+      if (!pointsByUnit[pt.stdUnit]) pointsByUnit[pt.stdUnit] = [];
+      const nominalInUucUnit = factor > 0 ? pt.ohms / factor : pt.ohms;
+      const maxAbsoluteError = pt.stdVal * ((pt.cmc / 2) / 100);
+      let errorInStdUnit = Math.random() * maxAbsoluteError * (Math.random() > 0.5 ? 1 : -1);
+      if (Math.random() > 0.6) errorInStdUnit = 0;
+      const errorInOhms = pt.stdVal === 0 ? 0 : errorInStdUnit * (pt.ohms / pt.stdVal);
+      const errorInUucUnit = factor > 0 ? errorInOhms / factor : errorInOhms;
+      pointsByUnit[pt.stdUnit].push({
+        stdReading: pt.stdVal,
+        uucReading: (nominalInUucUnit + errorInUucUnit).toFixed(lcDecimals),
+        error: errorInStdUnit.toFixed(errorDecimals),
+        cmc: pt.cmc,
+      });
+    });
+    if (!groupedData[param]) groupedData[param] = [];
+    const testCurrent = rangeInOhms < 1 ? "@10A" : "";
+    groupedData[param].push({
+      rangeLabel: `${rangeValStr}${rangeUnit} ${testCurrent}`.trim(),
+      rangeUnit,
+      subGroups: pointsByUnit,
+    });
+  });
+  return {
+    type: "LOW_RESISTANCE",
+    groupedData,
+    maxRangeOhms: rangeOhms.length ? Math.max(...rangeOhms) : null,
+  };
+}
+
 function generateElectroReadings(row = {}) {
   if (electroLayoutOf(row) === "R-11") return generateR11ElectroReadings(row);
+  const kind = electroInstrumentKind(row);
+  if (kind === "low-resistance") return generateLowResistanceReadings(row);
+  if (kind === "voltmeter" || kind === "ammeter") return generateE03E04Readings(row);
   return generateE01E02Readings(row);
 }
 
@@ -1585,31 +2420,69 @@ export function isR09Readings(readings) {
   );
 }
 
-function generateR09Channel(points, accuracy, uucDecimals, refDecimals) {
-  return points.map((uucVal) => {
-    const refVal = uucVal + (Math.random() * (2 * accuracy) - accuracy);
-    const error = uucVal - refVal;
-    const uucText = uucVal.toFixed(uucDecimals);
+function t01ErrorIndices(length) {
+  const eligible = Math.max(0, length - 1);
+  const desired = Math.random() > 0.5 ? 3 : Math.floor(length / 2);
+  const target = Math.min(desired, eligible);
+  const errorIndices = [];
+  let guard = 0;
+  while (errorIndices.length < target && guard < 40) {
+    guard += 1;
+    const randIdx = Math.floor(Math.random() * length);
+    if (randIdx !== 0 && !errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  return errorIndices;
+}
+
+function generateT01Channel(points, uucDecimals, cmcValue) {
+  const masterDecimals = 2;
+  const maxError = 1;
+  const cmc = Number(cmcValue).toFixed(masterDecimals);
+  const errorIndices = t01ErrorIndices(points.length);
+  return points.map((nominal, idx) => {
+    const error = errorIndices.includes(idx)
+      ? Math.random() * maxError * (Math.random() > 0.5 ? 1 : -1)
+      : 0;
+    const uuc = Number(nominal);
+    const master = uuc + error;
+    const uucText = uuc.toFixed(uucDecimals);
+    const masterText = master.toFixed(masterDecimals);
+    const errorText = Math.abs(uuc - master).toFixed(masterDecimals);
     return {
+      setpoint: String(nominal),
+      uucReading: uucText,
+      masterReading: masterText,
       uucVal: uucText,
-      refVal: refVal.toFixed(refDecimals),
-      error: error.toFixed(refDecimals),
       uuc: uucText,
-      standard: refVal.toFixed(refDecimals),
+      refVal: masterText,
+      standard: masterText,
+      error: errorText,
+      cmc,
     };
   });
 }
 
 function generateR09Readings(row = {}) {
-  const accText = String(row.accuracy ?? "").trim();
-  const accuracy = Number(accText);
-  if (!Number.isFinite(accuracy)) return null;
-  const lcText = String(row.leastCount ?? "").trim() || "0.1";
-  const uucDecimals = lcDecimals(lcText) || 1;
-  const refDecimals = uucDecimals + 1;
+  const lcStr = String(row.leastCount || row.lc || row.resolution || "0.1").trim() || "0.1";
+  const uucDecimals = lcStr.includes(".") ? lcStr.split(".")[1].length : 1;
+  const rh = generateT01Channel(R09_RH_POINTS, uucDecimals, 2.96).map((point) => ({
+    ...point,
+    uucHum: point.uucVal,
+    masterHum: point.refVal,
+    errorHum: point.error,
+    cmcHum: point.cmc,
+  }));
+  const temp = generateT01Channel(R09_TEMP_POINTS, uucDecimals, 1.21).map((point) => ({
+    ...point,
+    uucTemp: point.uucVal,
+    masterTemp: point.refVal,
+    errorTemp: point.error,
+    cmcTemp: point.cmc,
+  }));
   return {
-    rh: generateR09Channel(R09_RH_POINTS, accuracy, uucDecimals, refDecimals),
-    temp: generateR09Channel(R09_TEMP_POINTS, accuracy, uucDecimals, refDecimals),
+    type: "TEMPERATURE_HUMIDITY_T01",
+    rh,
+    temp,
   };
 }
 
@@ -1700,79 +2573,112 @@ function resistanceToMegaOhm(value, unit) {
   return num;
 }
 
-const R15_FIRST_MIN = 5;
-const R15_CMC_UP_TO_5 = 3.7;
-const R15_CMC_ABOVE_5 = 4.28;
-
-function r15CmcForMinutes(pMin) {
-  return pMin <= R15_FIRST_MIN ? R15_CMC_UP_TO_5 : R15_CMC_ABOVE_5;
-}
-
-function r15ErrorUnder1Sec() {
-  const magnitude = Number((Math.random() * 0.98 + 0.01).toFixed(2));
-  return Math.random() < 0.5 ? -magnitude : magnitude;
-}
-
-function r15PointMinutes(endMin) {
-  const points = [R15_FIRST_MIN];
-  if (!(endMin > R15_FIRST_MIN)) return points;
-  for (let value = 15; value < endMin - 1e-9; value += 15) {
-    points.push(value);
-  }
-  if (points[points.length - 1] !== endMin) points.push(endMin);
-  return points;
+export function timerUnitOf(row = {}) {
+  const unit = String(row.unit || "sec").toLowerCase();
+  if (unit.includes("hr")) return "hrs";
+  if (unit.includes("min")) return "min";
+  return "sec";
 }
 
 function generateR15Readings(row = {}) {
-  const minText = String(row.rangeMin ?? row.range_min ?? "").trim();
   const maxText = String(row.rangeMax ?? row.range_max ?? "").trim();
-  if (!minText && !maxText) return null;
-  const min = Number(minText);
-  const max = Number(maxText);
-  const endCandidate = maxText && Number.isFinite(max) ? max : min;
-  if (!Number.isFinite(endCandidate)) return null;
-  const endMin = endCandidate > R15_FIRST_MIN ? endCandidate : R15_FIRST_MIN;
-  const formatMin = (value) => {
-    if (!Number.isFinite(value)) return value;
-    return Number.isInteger(value) || Math.abs(value - Math.round(value)) < 1e-9
-      ? Math.round(value)
-      : Number(value.toFixed(2));
-  };
-  const makePoint = (pMin) => {
-    const uucSec = pMin * 60;
-    const errorSec = r15ErrorUnder1Sec();
-    const refSec = Number((uucSec - errorSec).toFixed(2));
-    const error = Number((uucSec - refSec).toFixed(2));
+  if (!maxText) return null;
+  const maxRange = Number(maxText);
+  if (!Number.isFinite(maxRange)) return null;
+  const unit = timerUnitOf(row);
+  const multiplier = unit === "hrs" ? 3600 : unit === "min" ? 60 : 1;
+  const minRange = Number(row.rangeMin ?? row.range_min ?? 0);
+  let minSec = (Number.isFinite(minRange) ? minRange : 0) * multiplier;
+  let maxSec = maxRange * multiplier;
+  if (minSec < 3) minSec = 3;
+  if (maxSec > 3600) maxSec = 3600;
+  if (maxSec < 3) maxSec = 3;
+  if (minSec > maxSec) minSec = maxSec;
+  const lcStr = String(row.leastCount || row.lc || "0.01").trim();
+  const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 0;
+  const masterDecimals = 3;
+  const pointsConfig = normalizePointCount(row.pointCount ?? row.points) === 10 ? 10 : 5;
+  const stdLadder = maxSec === 3600 && minSec <= 300
+    ? (pointsConfig === 10
+      ? [3, 50, 100, 300, 600, 900, 1200, 1800, 2700, 3600]
+      : [300, 900, 1800, 2700, 3600])
+    : Array.from({ length: pointsConfig }, (_, index) => {
+      const step = (maxSec - minSec) / (pointsConfig > 1 ? pointsConfig - 1 : 1);
+      return Math.round(minSec + step * index);
+    });
+  const numErrors = Math.random() > 0.5 ? 4 : 3;
+  const errorIndices = [];
+  while (errorIndices.length < numErrors && errorIndices.length < stdLadder.length) {
+    const pick = Math.floor(Math.random() * stdLadder.length);
+    if (!errorIndices.includes(pick)) errorIndices.push(pick);
+  }
+  const points = stdLadder.map((nominalSec, idx) => {
+    const maxAbsoluteError = nominalSec <= 600 ? 0.1 : 0.2;
+    let error = 0;
+    if (errorIndices.includes(idx)) {
+      const sign = Math.random() > 0.5 ? 1 : -1;
+      const step = 10 ** -masterDecimals;
+      const maxSteps = Math.floor((maxAbsoluteError + step / 1000) / step);
+      const steps = maxSteps > 0 ? Math.floor(Math.random() * maxSteps) + 1 : 0;
+      error = steps * step * sign;
+    }
+    const uucVal = nominalSec;
+    const masterVal = uucVal - error;
+    const originalUnitVal = nominalSec / multiplier;
     return {
-      min: formatMin(pMin),
-      uucSec: Number(uucSec.toFixed(2)),
-      refSec,
-      error,
-      cmc: r15CmcForMinutes(pMin),
+      originalSetpoint: Number.isInteger(originalUnitVal)
+        ? originalUnitVal
+        : originalUnitVal.toFixed(2),
+      setpointSec: nominalSec,
+      masterReading: masterVal.toFixed(masterDecimals),
+      uucReading: uucVal.toFixed(lcDecimalsUUC),
+      error: error.toFixed(masterDecimals),
+      cmc: (nominalSec <= 500 ? 0.37 : 4.28).toFixed(masterDecimals),
     };
-  };
-  return { points: r15PointMinutes(endMin).map(makePoint) };
+  });
+  return { type: "TIMER", unit, points };
+}
+
+function insulationErrorPercent(unit) {
+  const text = String(unit || "").toUpperCase();
+  if (text.includes("G") || text.includes("GOHM") || text.includes(`G${OHM}`)) return 2;
+  return 1;
 }
 
 function generateR14Readings(row = {}) {
-  const accuracy = Number(String(row.accuracy ?? "2.0").trim());
-  const acc = Number.isFinite(accuracy) ? accuracy : 2;
-  const generatedPoints = r14FixedPoints.map((pt) => {
+  const lcStr = String(row.leastCount || row.lc || "0.01").trim();
+  const lcDecimalsUUC = lcStr.includes(".") ? lcStr.split(".")[1].length : 0;
+  const masterDecimals = lcDecimalsUUC > 0 ? lcDecimalsUUC + 1 : 2;
+  const numErrors = Math.random() > 0.5 ? 4 : 3;
+  const errorIndices = [];
+  while (errorIndices.length < numErrors && errorIndices.length < r14FixedPoints.length) {
+    const pick = Math.floor(Math.random() * r14FixedPoints.length);
+    if (!errorIndices.includes(pick)) errorIndices.push(pick);
+  }
+  const generatedPoints = r14FixedPoints.map((pt, idx) => {
     const nominal = pt.val;
-    const maxError = nominal * (acc / 100);
-    const refVal =
-      nominal + (Math.random() * (maxError * 0.5) - maxError * 0.25);
-    const uucVal = nominal + (Math.random() * (2 * maxError) - maxError);
-    const dev = uucVal - refVal;
+    const errorPercent = insulationErrorPercent(pt.unit);
+    const maxAbsoluteError = nominal * (errorPercent / 100);
+    let deviation = 0;
+    if (errorIndices.includes(idx)) {
+      const sign = Math.random() > 0.5 ? 1 : -1;
+      const step = 10 ** -masterDecimals;
+      const maxSteps = Math.floor((maxAbsoluteError + step / 1000) / step);
+      const steps = maxSteps > 0 ? Math.floor(Math.random() * maxSteps) + 1 : 0;
+      deviation = steps * step * sign;
+    }
+    const uucVal = nominal;
+    const masterVal = uucVal + deviation;
+    const dev = uucVal - masterVal;
     const errorPct = nominal === 0 ? 0 : (dev / nominal) * 100;
     return {
       nominal,
       unit: pt.unit,
-      ref: Number(refVal.toFixed(3)),
-      uuc: Number(uucVal.toFixed(2)),
-      dev: Number(dev.toFixed(3)),
-      errorPct: Number(errorPct.toFixed(2)),
-      cmc: pt.cmc,
+      ref: masterVal.toFixed(masterDecimals),
+      uuc: uucVal.toFixed(lcDecimalsUUC),
+      dev: dev.toFixed(masterDecimals),
+      errorPct: errorPct.toFixed(2),
+      cmc: "10",
     };
   });
   return {
@@ -1975,91 +2881,72 @@ export function isTapeRow(row = {}) {
   ].some((value) => TAPE_ID_RE.test(String(value || "")));
 }
 
+const TAPE_READING_TYPES = new Set(["MEASURING_TAPE_D23", "D-23", "D-24"]);
+
 export function isTapeReadings(readings) {
   return Boolean(
     readings &&
       !Array.isArray(readings) &&
-      String(readings.type || "").toUpperCase() === "MEASURING_TAPE_D23" &&
+      TAPE_READING_TYPES.has(String(readings.type || "").toUpperCase()) &&
       Array.isArray(readings.points),
   );
 }
 
 export function tapeDisplayRows(readings) {
   const points = isTapeReadings(readings) ? readings.points : [];
+  const type = String(readings?.type || "D-23").toUpperCase();
   return points.map((pt) => ({
-    type: "MEASURING_TAPE_D23",
+    type: type === "D-24" ? "D-24" : "D-23",
     standard: String(pt?.standard ?? ""),
     uuc: String(pt?.uuc ?? ""),
     error: String(pt?.error ?? ""),
+    cmc: String(pt?.cmc ?? ""),
   }));
 }
 
-const TAPE_STD_TO_6K = [100, 500, 1000, 2000, 3000, 4000, 5000, 6000];
-
-function roundTapeMark(value, max) {
-  const step = max > 20000 && value >= 10000 ? 5000 : 1000;
-  const rounded = Math.round(value / step) * step;
-  if (rounded >= max) return max;
-  if (rounded < 1000) return 1000;
-  return rounded;
+function tapeKind(row = {}) {
+  const id = `${row.instrumentId || ""} ${row.uuc_id || ""} ${row.uucData?.id || ""}`;
+  return /D-?24/i.test(id) ? "D-24" : "D-23";
 }
 
-function tapeStandardPoints(max) {
-  if (max <= 6000) {
-    return TAPE_STD_TO_6K.filter((value) => value <= max + 1e-9);
-  }
-  if (max <= 10000) {
-    const points = [100];
-    for (let value = 1000; value <= max + 1e-9; value += 1000) points.push(value);
-    if (points[points.length - 1] !== max) points.push(max);
-    while (points.length > 10) {
-      const skip = points.indexOf(7000);
-      if (skip > 0) points.splice(skip, 1);
-      else points.splice(Math.max(1, points.length - 2), 1);
-    }
-    if (points.length < 10 && max >= 500 && !points.includes(500)) {
-      points.splice(1, 0, 500);
-    }
-    return points;
-  }
-  const fractions = [0.005, 0.05, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1];
-  const points = [];
-  fractions.forEach((fraction, index) => {
-    const value =
-      index === 0
-        ? 100
-        : index === fractions.length - 1
-          ? max
-          : roundTapeMark(max * fraction, max);
-    if (value <= max && !points.includes(value)) points.push(value);
-  });
-  if (!points.includes(max)) points.push(max);
-  points.sort((a, b) => a - b);
-  return points;
+function tapeRangeMaxMm(row = {}) {
+  const parsed = parseFloat(row.rangeMax ?? row.range_max);
+  const max = Number.isFinite(parsed) ? parsed : 5;
+  const unit = String(row.unit || row.uucData?.unit || "mm").trim().toLowerCase();
+  if (unit === "m" || unit.startsWith("metre") || unit.startsWith("meter")) return max * 1000;
+  if (unit === "cm") return max * 10;
+  return max;
 }
 
 function generateTapeReadings(row = {}) {
-  const maxRaw = Number(row.rangeMax ?? row.range_max);
-  const maxRange = Number.isFinite(maxRaw) ? maxRaw : 50000;
-  const finalLadder = tapeStandardPoints(maxRange);
-  const numErrorPoints = Math.min(Math.random() > 0.5 ? 4 : 5, finalLadder.length);
+  const maxMm = Math.max(0, tapeRangeMaxMm(row));
+  const cap = Math.min(maxMm, 50000);
+  const finalLadder = [0, 1000, 2000, 3000, 4000, 5000, 10000, 20000, 30000, 40000, 50000].filter(
+    (value) => value <= cap + 1e-9,
+  );
+  if (!finalLadder.length) finalLadder.push(0);
+  const numErrorPoints = Math.min(Math.random() > 0.5 ? 2 : 3, finalLadder.length);
   const errorIndices = [];
   while (errorIndices.length < numErrorPoints) {
     const randIdx = Math.floor(Math.random() * finalLadder.length);
     if (!errorIndices.includes(randIdx)) errorIndices.push(randIdx);
   }
   return {
-    type: "MEASURING_TAPE_D23",
+    type: tapeKind(row),
     points: finalLadder.map((standardVal, idx) => {
       let error = 0;
       if (errorIndices.includes(idx)) {
-        const randomError = Math.random() * 0.13;
-        error = randomError * (Math.random() > 0.5 ? 1 : -1);
+        error = Math.random() * 0.26 - 0.13;
+        if (error > 0.13) error = 0.13;
+        if (error < -0.13) error = -0.13;
+        error = Number(error.toFixed(3));
       }
+      const uncertaintyMm = (290.37 * Math.sqrt(standardVal / 1000)) / 1000;
       return {
         standard: Number(standardVal).toFixed(1),
         uuc: Number(standardVal + error).toFixed(3),
         error: Number(error).toFixed(3),
+        cmc: uncertaintyMm.toFixed(3),
       };
     }),
   };
@@ -2098,10 +2985,12 @@ export function d25DisplayRows(readings) {
 
 const D25_NICE_STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
 
-function d25StandardPoints(min, max, numPoints) {
-  if (!(max > min)) return [max];
-  const span = max - min;
-  const intervals = numPoints <= 1 ? 1 : numPoints;
+function d25StandardPoints(min, maxLimit, numPoints) {
+  const hi = Number.isFinite(maxLimit) ? maxLimit : 1000;
+  const lo = Number.isFinite(min) ? min : 0;
+  if (!(hi > lo)) return [hi];
+  const span = hi - lo;
+  const intervals = Math.max(1, Math.min(numPoints, 11));
   const target = span / intervals;
   let step = D25_NICE_STEPS[0];
   for (const candidate of D25_NICE_STEPS) {
@@ -2113,33 +3002,46 @@ function d25StandardPoints(min, max, numPoints) {
       Math.abs(span / candidate - Math.round(span / candidate)) < 1e-6,
   );
   if (divisors.length) step = divisors[divisors.length - 1];
-  const points = [];
-  for (let value = min; value <= max + 1e-6; value += step) {
-    points.push(Number(value.toFixed(4)));
+  const maxMarks = 12;
+  if (!(step > 0) || span / step > maxMarks) {
+    const coarse = D25_NICE_STEPS.find((candidate) => span / candidate <= maxMarks);
+    step = coarse || span / Math.max(1, maxMarks - 1);
   }
-  if (Math.abs(points[points.length - 1] - max) > 1e-6) points.push(max);
+  const points = [];
+  for (let value = lo; value <= hi + 1e-6 && points.length < maxMarks; value += step) {
+    const next = Number(value.toFixed(4));
+    if (!points.length || Math.abs(points[points.length - 1] - next) > 1e-6) points.push(next);
+    if (!(step > 0)) break;
+  }
+  if (!points.length) return [hi];
+  if (Math.abs(points[points.length - 1] - hi) > 1e-4) {
+    const end = Number(hi.toFixed(4));
+    if (points.length >= maxMarks) points[points.length - 1] = end;
+    else points.push(end);
+  }
   return points;
 }
 
 function generateD25Readings(row = {}) {
-  const minRaw = Number(row.rangeMin ?? row.range_min);
-  const maxRaw = Number(row.rangeMax ?? row.range_max);
-  const min = Number.isFinite(minRaw) ? minRaw : 0;
-  const max = Number.isFinite(maxRaw) ? maxRaw : 1000;
+  const maxLimit = parseFloat(row.rangeMax ?? row.range_max) || 1000;
+  const minParsed = parseFloat(row.rangeMin ?? row.range_min);
+  const min = Number.isFinite(minParsed) ? minParsed : 0;
   const lcText = String(row.lc || row.leastCount || row.resolution || "0.01");
   const lcDecimals = lcText.includes(".") ? lcText.split(".")[1].length : 3;
   const parsedPoints = parseInt(String(row.pointCount ?? row.points ?? "5").split(" ")[0], 10);
   const numPoints = parsedPoints === 1 || parsedPoints === 10 ? parsedPoints : 5;
-  const standards = d25StandardPoints(min, max, numPoints);
+  const standards = d25StandardPoints(min, maxLimit, numPoints);
   const displayDecimals = Math.max(lcDecimals, 3);
   const eligible = standards
     .map((value, index) => ({ value, index }))
     .filter((item) => item.value !== 0);
   const numErrorPoints = Math.min(Math.random() > 0.5 ? 4 : 5, eligible.length);
   const errorIndices = [];
-  while (errorIndices.length < numErrorPoints) {
-    const pick = eligible[Math.floor(Math.random() * eligible.length)].index;
-    if (!errorIndices.includes(pick)) errorIndices.push(pick);
+  while (errorIndices.length < numErrorPoints && eligible.length > 0) {
+    const picked = eligible[Math.floor(Math.random() * eligible.length)];
+    if (!picked) break;
+    if (!errorIndices.includes(picked.index)) errorIndices.push(picked.index);
+    if (errorIndices.length >= eligible.length) break;
   }
   const points = standards.map((standardVal, idx) => {
     let maxErrorLimit = 0.1;
@@ -2803,7 +3705,600 @@ function generateD32Readings(row = {}) {
   return { type: "MASTER_MEASUREMENT_D32", points };
 }
 
+export const D41_ID_RE = /U-D41(?!\d)/i;
+const D41_SIZES = [0, 20.2, 50.4, 80.6, 110.8, 150, 200, 250, 300, 400, 500, 600];
+
+export function isD41Row(row = {}) {
+  return [
+    row.instrumentId,
+    row.uuc_id,
+    row.descriptionOfUUC,
+    row.uucData?.id,
+    row.uucData?.remark,
+  ].some((value) => D41_ID_RE.test(String(value || "")));
+}
+
+export function isD41Readings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "DIMENSIONAL_D41" &&
+      Array.isArray(readings.points),
+  );
+}
+
+function formLeastCount(row = {}) {
+  const raw = [row.leastCount, row.lc, row.resolution].find(
+    (value) => value != null && String(value).trim() !== "",
+  );
+  const lcStr = String(raw ?? "0.01").trim();
+  const lcNumRaw = Number(lcStr);
+  const lcNum = Number.isFinite(lcNumRaw) && lcNumRaw > 0 ? lcNumRaw : 0.01;
+  const lcDecimals = lcStr.includes(".") ? lcStr.split(".")[1].length : 2;
+  return { lcStr, lcNum, lcDecimals };
+}
+
+function generateD41Readings(row = {}) {
+  const rawMax = row.rangeMax ?? row.range_max ?? row.uucData?.range_max;
+  const parsedMax = Number(rawMax);
+  const maxRange =
+    rawMax === "" || rawMax == null || !Number.isFinite(parsedMax) || parsedMax <= 0
+      ? 600
+      : parsedMax;
+  const { lcNum, lcDecimals } = formLeastCount(row);
+  const validSizes = D41_SIZES.filter((size) => size <= maxRange + 1e-9);
+  const wanted = Math.random() > 0.5 ? 3 : 4;
+  const candidates = validSizes
+    .map((size, idx) => (Math.abs(size) < 1e-9 ? -1 : idx))
+    .filter((idx) => idx >= 0);
+  const errorIndices = [];
+  while (errorIndices.length < wanted && errorIndices.length < candidates.length) {
+    const randIdx = candidates[Math.floor(Math.random() * candidates.length)];
+    if (!errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  const rawCmc = row.cmc_value || row.cmc || pickCmc(row.uucData);
+  const cmcNum = Number(rawCmc);
+  const cmc = (Number.isFinite(cmcNum) && cmcNum !== 0 ? cmcNum : 15).toFixed(2);
+  const maxSteps = Math.floor((0.02 + lcNum * 1e-9) / lcNum);
+  const points = validSizes.map((stdVal, idx) => {
+    let error = 0;
+    if (errorIndices.includes(idx) && maxSteps > 0) {
+      const steps = Math.floor(Math.random() * maxSteps) + 1;
+      const signed = steps * lcNum * (Math.random() > 0.5 ? 1 : -1);
+      error = Number(signed.toFixed(lcDecimals));
+    }
+    const uucVal = Number((stdVal + error).toFixed(lcDecimals));
+    return {
+      standard: stdVal.toFixed(3),
+      uuc: uucVal.toFixed(lcDecimals),
+      error: error.toFixed(3),
+      cmc,
+    };
+  });
+  return { type: "DIMENSIONAL_D41", points };
+}
+
+export const D27_ID_RE = /U-D27(?!\d)/i;
+const D27_SIZES = [0, 2.5, 5.1, 7.7, 10.3, 12.9, 15, 17.6, 20.2, 22.8, 25, 50];
+
+export function isD27Row(row = {}) {
+  return [
+    row.instrumentId,
+    row.uuc_id,
+    row.descriptionOfUUC,
+    row.uucData?.id,
+    row.uucData?.remark,
+  ].some((value) => D27_ID_RE.test(String(value || "")));
+}
+
+export function isD27Readings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "PISTOL_CALIPER_D27" &&
+      Array.isArray(readings.points),
+  );
+}
+
+function generateD27Readings(row = {}) {
+  const rawMax = row.rangeMax ?? row.range_max ?? row.uucData?.range_max;
+  const parsedMax = Number(rawMax);
+  const maxRange =
+    rawMax === "" || rawMax == null || !Number.isFinite(parsedMax) || parsedMax <= 0
+      ? 50
+      : parsedMax;
+  const { lcNum, lcDecimals } = formLeastCount(row);
+  const validSizes = D27_SIZES.filter((size) => size <= maxRange + 1e-9);
+  const wanted = Math.random() > 0.5 ? 3 : 4;
+  const candidates = validSizes
+    .map((size, idx) => (Math.abs(size) < 1e-9 ? -1 : idx))
+    .filter((idx) => idx >= 0);
+  const errorIndices = [];
+  while (errorIndices.length < wanted && errorIndices.length < candidates.length) {
+    const randIdx = candidates[Math.floor(Math.random() * candidates.length)];
+    if (!errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  const rawCmc = row.cmc_value || row.cmc || pickCmc(row.uucData);
+  const cmcNum = Number(rawCmc);
+  const cmc = (Number.isFinite(cmcNum) && cmcNum !== 0 ? cmcNum : 15).toFixed(2);
+  const maxSteps = Math.floor((0.02 + lcNum * 1e-9) / lcNum);
+  const points = validSizes.map((stdVal, idx) => {
+    let error = 0;
+    if (errorIndices.includes(idx) && maxSteps > 0) {
+      const steps = Math.floor(Math.random() * maxSteps) + 1;
+      const signed = steps * lcNum * (Math.random() > 0.5 ? 1 : -1);
+      error = Number(signed.toFixed(lcDecimals));
+    }
+    const uucVal = Number((stdVal + error).toFixed(lcDecimals));
+    return {
+      standard: stdVal.toFixed(3),
+      uuc: uucVal.toFixed(lcDecimals),
+      error: error.toFixed(3),
+      cmc,
+    };
+  });
+  return { type: "PISTOL_CALIPER_D27", points };
+}
+
+export const D37_ID_RE = /U-D37(?!\d)/i;
+
+export function isD37Row(row = {}) {
+  return [
+    row.instrumentId,
+    row.uuc_id,
+    row.descriptionOfUUC,
+    row.uucData?.id,
+    row.uucData?.remark,
+  ].some((value) => D37_ID_RE.test(String(value || "")));
+}
+
+export function isD37Readings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "TEST_SIEVE_D37" &&
+      Array.isArray(readings.points),
+  );
+}
+
+export function sieveUnitOf(row = {}) {
+  const raw = String(row.unit || "mm").trim().toLowerCase().replace(/\u03bc/g, "µ");
+  if (raw === "um" || raw === "µm" || raw === "micron" || raw === "micrometer" || raw === "micrometre") {
+    return "µm";
+  }
+  return "mm";
+}
+
+function generateD37Readings(row = {}) {
+  const unit = sieveUnitOf(row);
+  const rawNominal = row.rangeMax ?? row.range_max;
+  const nominalVal = rawNominal === "" || rawNominal == null || !Number.isFinite(Number(rawNominal))
+    ? 0
+    : Number(rawNominal);
+  const rawLc = [row.leastCount, row.lc].find(
+    (value) => value != null && String(value).trim() !== "",
+  );
+  const uucLcStr = String(rawLc ?? (unit === "mm" ? "0.01" : "1")).trim();
+  const uucDecimals = uucLcStr.includes(".") ? uucLcStr.split(".")[1].length : 0;
+  const masterDecimals = unit === "mm" ? 3 : 0;
+  const masterLcNum = unit === "mm" ? 0.001 : 1;
+  const maxErrorLimit = unit === "mm" ? 0.015 : 15;
+  const maxSteps = Math.floor((maxErrorLimit + masterLcNum * 1e-9) / masterLcNum);
+  let error = 0;
+  if (maxSteps > 0) {
+    const steps = Math.floor(Math.random() * maxSteps) + 1;
+    const signed = steps * masterLcNum * (Math.random() > 0.5 ? 1 : -1);
+    error = Number(signed.toFixed(masterDecimals));
+  } else {
+    error = Number((maxErrorLimit * (Math.random() > 0.5 ? 1 : -1)).toFixed(masterDecimals));
+  }
+  const rawCmc = row.cmc_value || row.cmc || pickCmc(row.uucData);
+  const cmcNum = Number(rawCmc);
+  const cmcFallback = unit === "mm" ? 0.015 : 15;
+  const cmc = (Number.isFinite(cmcNum) && cmcNum !== 0 ? cmcNum : cmcFallback).toFixed(masterDecimals);
+  return {
+    type: "TEST_SIEVE_D37",
+    points: [{
+      standard: nominalVal.toFixed(uucDecimals),
+      uuc: Number((nominalVal + error).toFixed(masterDecimals)).toFixed(masterDecimals),
+      error: error.toFixed(masterDecimals),
+      cmc,
+      unit,
+    }],
+  };
+}
+
+export const GAUGE_P01_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?P-?(?:0(?:1|2|4|5|6|7|9)|10)(?!\d)/i;
+
+export function isGaugeP01Row(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.uucData?.remark].some((value) =>
+    GAUGE_P01_ID_RE.test(String(value || "")),
+  );
+}
+
+export function isGaugeP01Readings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "PRESSURE_GAUGE_P01" &&
+      Array.isArray(readings.points),
+  );
+}
+
+export const COMPOUND_GAUGE_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?P-?(?:0(?:6|7|9)|10)(?!\d)/i;
+
+export function isCompoundGaugeRow(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.uucData?.remark].some((value) =>
+    COMPOUND_GAUGE_ID_RE.test(String(value || "")),
+  );
+}
+
+function compoundMasterSpan(master) {
+  const nums = String(master?.range_text || master?.range || "").match(/-?\d+(?:\.\d+)?/g);
+  const values = (nums || []).map(Number).filter((n) => Number.isFinite(n));
+  const storedMax = Number(master?.range_max);
+  const storedMin = Number(master?.range_min);
+  return {
+    min: values.length ? Math.min(...values) : (Number.isFinite(storedMin) ? storedMin : 0),
+    max: values.length
+      ? Math.max(...values)
+      : (Number.isFinite(storedMax) && storedMax > 0 ? storedMax : null),
+  };
+}
+
+function compoundMasterCapacity(master) {
+  const span = compoundMasterSpan(master);
+  if (span.max != null) return span.max;
+  const stored = Number(master?.range_max);
+  return Number.isFinite(stored) && stored > 0 ? stored : null;
+}
+
+function bestCoveringPressureMaster(masters, rangeMax) {
+  const target = Number(rangeMax);
+  if (!masters.length) return null;
+  if (!Number.isFinite(target)) return masters[0];
+  const ranked = masters
+    .map((master) => ({ master, cap: compoundMasterCapacity(master) }))
+    .filter((item) => item.cap != null && item.cap > 0);
+  const covering = ranked.filter((item) => item.cap + 1e-9 >= target);
+  const pool = covering.length ? covering : ranked;
+  if (!pool.length) return masters[0];
+  pool.sort((a, b) => (covering.length ? a.cap - b.cap : b.cap - a.cap));
+  return pool[0].master;
+}
+
+export function selectCompoundGaugeMasters(masters, row = {}) {
+  const list = Array.isArray(masters) ? masters.filter(Boolean) : [];
+  if (!isCompoundGaugeRow(row)) return list;
+  const minRaw = row.rangeMin ?? row.range_min ?? row.uucData?.rangeMin ?? row.uucData?.range_min ?? 0;
+  const maxRaw = row.rangeMax ?? row.range_max ?? row.uucData?.rangeMax ?? row.uucData?.range_max ?? 0;
+  const min = Number(minRaw === "" || minRaw == null ? 0 : minRaw);
+  const max = Number(maxRaw === "" || maxRaw == null ? 0 : maxRaw);
+  const chosen = [];
+  const seen = new Set();
+  const push = (master) => {
+    if (!master) return;
+    const key = String(master.id || master.id_no || "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    chosen.push(master);
+  };
+  if (Number.isFinite(min) && min < 0) {
+    const vacuum = list.filter((master) => compoundMasterSpan(master).min < 0);
+    const covering = vacuum.filter((master) => compoundMasterSpan(master).min <= min + 1e-9);
+    const pool = (covering.length ? covering : vacuum).slice();
+    pool.sort((a, b) => (
+      covering.length
+        ? compoundMasterSpan(b).min - compoundMasterSpan(a).min
+        : compoundMasterSpan(a).min - compoundMasterSpan(b).min
+    ));
+    push(pool[0]);
+  }
+  if (Number.isFinite(max) && max > 0) {
+    const pressure = list.filter((master) => compoundMasterSpan(master).min >= 0);
+    push(bestCoveringPressureMaster(pressure.length ? pressure : list, max));
+  }
+  return chosen.length ? chosen : list;
+}
+
+function gaugeP01Intervals(row = {}) {
+  const raw = row.points ?? row.pointCount;
+  const text = String(raw ?? "").trim().toLowerCase();
+  if (text.startsWith("10") || Number(raw) === 10) return 10;
+  return 5;
+}
+
+function gaugeP01Limits(maxRangeBar, spanBar) {
+  let cmc = 0.1;
+  let maxError = 0.05;
+  let masterDecimals = 3;
+  if (maxRangeBar <= 35) {
+    cmc = 0.1;
+    maxError = 0.05;
+    masterDecimals = 3;
+  } else if (maxRangeBar <= 40) {
+    cmc = 0.4;
+    maxError = 0.05;
+    masterDecimals = 3;
+  } else if (maxRangeBar <= 350) {
+    cmc = 0.4;
+    maxError = 0.18;
+    masterDecimals = 2;
+  } else if (maxRangeBar <= 600) {
+    cmc = 0.6;
+    maxError = 0.37;
+    masterDecimals = 2;
+  } else {
+    cmc = 1;
+    maxError = 0.68;
+    masterDecimals = 1;
+  }
+  const proportionalLimit = spanBar * 0.001;
+  if (proportionalLimit > 0 && maxError > proportionalLimit) maxError = proportionalLimit;
+  return { cmc, maxError, masterDecimals };
+}
+
+function generateGaugeP01Readings(row = {}) {
+  const minRaw = row.rangeMin ?? row.range_min ?? 0;
+  const maxRaw = row.rangeMax ?? row.range_max ?? 35;
+  const minRange = Number(minRaw === "" || minRaw == null ? 0 : minRaw);
+  const maxRange = Number(maxRaw === "" || maxRaw == null ? 35 : maxRaw);
+  const { calcMin: safeMin, calcMax: safeMax } = getClampedLimits(
+    row.instrumentId || row.uuc_id || row.uucData?.id,
+    Number.isFinite(minRange) ? minRange : 0,
+    Number.isFinite(maxRange) ? maxRange : 35,
+    row.unit || row.uucData?.unit || "bar",
+  );
+  const span = safeMax - safeMin;
+  const unitKey = normalizePressureUnit(row.unit || row.uucData?.unit || "bar");
+  const unitLabel = pressureUnitLabel(unitKey);
+  const conversionFactor = toBarFactor(unitKey);
+  const spanBar = span * conversionFactor;
+  const maxRangeBar = safeMax * conversionFactor;
+  const intervals = gaugeP01Intervals(row);
+  const lcText = String(row.leastCount || row.lc || "0.1").trim();
+  const lcRaw = Number(lcText);
+  const lc = Number.isFinite(lcRaw) && lcRaw > 0 ? lcRaw : 0.1;
+  const lcDecimals = lcText.includes(".") ? lcText.split(".")[1].length : 1;
+  const pointsConfig = intervals;
+  let stdLadder = [];
+  const minR = safeMin;
+  const maxR = safeMax;
+  if (minR < 0 && maxR <= 0) {
+    stdLadder.push(minR);
+    const step = Math.abs(maxR - minR) / pointsConfig;
+    for (let i = 1; i < pointsConfig; i += 1) {
+      let val = minR + step * i;
+      if (Math.abs(minR) <= 2) val = Math.round(val * 10) / 10;
+      else if (Math.abs(minR) <= 20) val = Math.round(val * 2) / 2;
+      else val = Math.round(val / 10) * 10;
+      val = Number(val.toFixed(lcDecimals));
+      if (!stdLadder.includes(val) && val > minR && val < maxR) stdLadder.push(val);
+    }
+    if (!stdLadder.includes(maxR)) stdLadder.push(maxR);
+  } else if (minR < 0 && maxR > 0) {
+    stdLadder.push(minR);
+    const halfNeg = Number((minR / 2).toFixed(lcDecimals));
+    if (!stdLadder.includes(halfNeg)) stdLadder.push(halfNeg);
+    if (!stdLadder.includes(0)) stdLadder.push(0);
+    const totalTargetPoints = pointsConfig + 1;
+    const remainingPoints = totalTargetPoints - stdLadder.length;
+    if (remainingPoints > 0) {
+      const posStep = maxR / remainingPoints;
+      for (let i = 1; i < remainingPoints; i += 1) {
+        let val = posStep * i;
+        if (maxR >= 20) val = Math.round(val / 5) * 5;
+        else if (maxR >= 5) val = Math.round(val);
+        else val = Math.round(val * 10) / 10;
+        val = Number(val.toFixed(lcDecimals));
+        if (!stdLadder.includes(val) && val < maxR && val > 0) stdLadder.push(val);
+      }
+    }
+    if (!stdLadder.includes(maxR)) stdLadder.push(maxR);
+    stdLadder.sort((a, b) => a - b);
+  } else {
+    const rawStep = (maxR - minR) / pointsConfig;
+    const getNiceStep = (step) => {
+      if (step === 0) return 1;
+      const mag = Math.pow(10, Math.floor(Math.log10(step)));
+      const norm = step / mag;
+      let niceNorm;
+      if (norm < 1.5) niceNorm = 1;
+      else if (norm < 3) niceNorm = 2;
+      else if (norm < 4) niceNorm = 2.5;
+      else if (norm < 7.5) niceNorm = 5;
+      else niceNorm = 10;
+      return niceNorm * mag;
+    };
+    const niceStep = getNiceStep(rawStep);
+    stdLadder.push(minR);
+    let currentVal = minR + niceStep;
+    while (niceStep > 0 && currentVal < maxR - niceStep * 0.05) {
+      stdLadder.push(Number(currentVal.toFixed(lcDecimals)));
+      currentVal += niceStep;
+    }
+    if (!stdLadder.includes(maxR)) stdLadder.push(maxR);
+  }
+  const { cmc: posCmc, maxError, masterDecimals: posMasterDecimals } = gaugeP01Limits(maxRangeBar, spanBar);
+  const lcBar = lc * conversionFactor;
+  const candidateCount = Math.max(0, stdLadder.length - 1);
+  const numErrorPoints = Math.min(Math.random() > 0.5 ? 3 : 4, candidateCount);
+  const errorIndices = [];
+  while (errorIndices.length < numErrorPoints) {
+    const randIdx = Math.floor(Math.random() * stdLadder.length);
+    if (randIdx !== 0 && !errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  const points = stdLadder.map((nominalUUC, idx) => {
+    const pInd = nominalUUC * conversionFactor;
+    const isNegative = pInd < 0;
+    const currentCmc = isNegative ? 0.0082 : posCmc;
+    const masterDecimals = isNegative ? 3 : posMasterDecimals;
+    let error = 0;
+    if (errorIndices.includes(idx)) {
+      const maxSteps = lcBar > 0 ? Math.floor(maxError / lcBar) : 0;
+      const sign = Math.random() > 0.5 ? 1 : -1;
+      error = maxSteps > 0
+        ? (Math.floor(Math.random() * maxSteps) + 1) * lcBar * sign
+        : maxError * sign;
+    }
+    const m1Val = pInd + error;
+    const m2Diff = Math.random() > 0.7 ? (Math.random() > 0.5 ? lcBar : -lcBar) : 0;
+    const m2Val = idx === 0 ? m1Val : m1Val + m2Diff;
+    const meanVal = Math.round(((m1Val + m2Val) / 2) * 1000) / 1000;
+    const deviation = meanVal - pInd;
+    const fsErrorRaw = spanBar > 0 ? (deviation / spanBar) * 100 : 0;
+    const fsError = Math.abs(Math.round(fsErrorRaw * 100) / 100);
+    const hysteresis = Math.abs(m2Val - m1Val);
+    return {
+      nominalUUC: Number(nominalUUC.toFixed(lcDecimals)).toString(),
+      pInd: pInd.toFixed(2),
+      m1: m1Val.toFixed(masterDecimals),
+      m2: m2Val.toFixed(masterDecimals),
+      mean: meanVal.toFixed(3),
+      deviation: deviation.toFixed(3),
+      fsError: fsError.toFixed(2),
+      hysteresis: hysteresis.toFixed(3),
+      cmc: currentCmc.toFixed(4),
+      unit: unitLabel,
+    };
+  });
+  return { type: "PRESSURE_GAUGE_P01", unit: unitLabel, points };
+}
+
+export const TRANSMITTER_ID_RE = /(?:^|[^A-Z0-9])(?:U-)?P-?0(?:3|8)(?!\d)/i;
+
+export function isTransmitterRow(row = {}) {
+  return [row.instrumentId, row.uuc_id, row.uucData?.id, row.uucData?.remark].some((value) =>
+    TRANSMITTER_ID_RE.test(String(value || "")),
+  );
+}
+
+export function isTransmitterReadings(readings) {
+  return Boolean(
+    readings &&
+      !Array.isArray(readings) &&
+      String(readings.type || "").toUpperCase() === "PRESSURE_TRANSMITTER_P03" &&
+      Array.isArray(readings.points),
+  );
+}
+
+export const TRANSMITTER_MULTIMETER = {
+  name: "6-1/2 Digital Precision Multimeter",
+  id_no: "2108006/BI/DMM/74",
+  make: "Fluke",
+  range_text: "AS PER REPORT",
+  cal_agency: "Nashik Engineering Cluster",
+  cert_no: "CAL/26/CC/245-1",
+  cal_date: "07.04.2026",
+  due_date: "06.04.2027",
+};
+
+function transmitterMasterCapacity(master) {
+  const stored = Number(master?.range_max);
+  if (Number.isFinite(stored) && stored > 0) return stored;
+  const nums = String(master?.range_text || master?.range || "").match(/-?\d+(?:\.\d+)?/g);
+  if (!nums) return null;
+  const values = nums.map(Number).filter((n) => Number.isFinite(n));
+  return values.length ? Math.max(...values) : null;
+}
+
+function selectCoveringPressureMaster(masters, rangeMax) {
+  const target = Number(rangeMax);
+  if (!masters.length) return null;
+  if (!Number.isFinite(target)) return masters[0];
+  const ranked = masters
+    .map((master) => ({ master, cap: transmitterMasterCapacity(master) }))
+    .filter((item) => item.cap != null);
+  const covering = ranked.filter((item) => item.cap + 1e-9 >= target);
+  const pool = covering.length ? covering : ranked;
+  if (!pool.length) return masters[0];
+  pool.sort((a, b) => (covering.length ? a.cap - b.cap : b.cap - a.cap));
+  return pool[0].master;
+}
+
+export function withTransmitterMultimeter(masters, row = {}) {
+  const list = Array.isArray(masters) ? masters.filter(Boolean) : [];
+  if (!isTransmitterRow(row)) return list;
+  const pressure = list.filter(
+    (master) => String(master?.id_no || master?.id || "") !== TRANSMITTER_MULTIMETER.id_no,
+  );
+  const rawMax = row.rangeMax ?? row.range_max ?? row.uucData?.rangeMax ?? row.uucData?.range_max;
+  const rangeMax = rawMax === "" || rawMax == null || Number(rawMax) === 0 ? 35 : rawMax;
+  const best = selectCoveringPressureMaster(pressure, rangeMax);
+  return [best, { ...TRANSMITTER_MULTIMETER }].filter(Boolean);
+}
+
+function formatIdealMilliamp(value) {
+  const rounded = Math.round(value * 10) / 10;
+  return rounded % 1 === 0 ? String(rounded) : rounded.toFixed(1);
+}
+
+function generateTransmitterReadings(row = {}) {
+  const minRaw = row.rangeMin ?? row.range_min ?? 0;
+  const maxRaw = row.rangeMax ?? row.range_max ?? 35;
+  const minRange = Number(minRaw === "" || minRaw == null ? 0 : minRaw);
+  const maxRange = Number(maxRaw === "" || maxRaw == null || Number(maxRaw) === 0 ? 35 : maxRaw);
+  const { calcMin, calcMax } = getClampedLimits(
+    row.instrumentId || row.uuc_id || row.uucData?.id,
+    Number.isFinite(minRange) ? minRange : 0,
+    Number.isFinite(maxRange) ? maxRange : 35,
+    row.unit || row.uucData?.unit || "bar",
+  );
+  const span = calcMax - calcMin;
+  const unitKey = normalizePressureUnit(row.unit || row.uucData?.unit || "bar");
+  const unitLabel = pressureUnitLabel(unitKey);
+  const intervals = gaugeP01Intervals(row);
+  const lcText = String(row.leastCount || row.lc || "0.1").trim();
+  const lcDecimals = lcText.includes(".") ? lcText.split(".")[1].length : 1;
+  const step = span / intervals;
+  const stdLadder = [calcMin];
+  for (let i = 1; i <= intervals; i += 1) stdLadder.push(calcMin + step * i);
+  const maxErrorMA = 0.004;
+  const lcMA = 0.001;
+  const cmcRaw = row.cmc_value;
+  const cmcNum = Number(cmcRaw);
+  const cmcText = cmcRaw != null && cmcRaw !== "" && Number.isFinite(cmcNum)
+    ? cmcNum.toFixed(3)
+    : (0.015).toFixed(3);
+  const candidateCount = Math.max(0, stdLadder.length - 1);
+  const numErrorPoints = Math.min(Math.random() > 0.5 ? 3 : 4, candidateCount);
+  const errorIndices = [];
+  while (errorIndices.length < numErrorPoints) {
+    const randIdx = Math.floor(Math.random() * stdLadder.length);
+    if (randIdx !== 0 && !errorIndices.includes(randIdx)) errorIndices.push(randIdx);
+  }
+  const points = stdLadder.map((stdVal, idx) => {
+    const idealMA = span > 0 ? 4 + 16 * ((stdVal - stdLadder[0]) / span) : 4;
+    let errorMA = 0;
+    if (errorIndices.includes(idx)) {
+      const maxSteps = Math.floor((maxErrorMA + lcMA * 1e-9) / lcMA);
+      const sign = Math.random() > 0.5 ? 1 : -1;
+      errorMA = maxSteps > 0
+        ? (Math.floor(Math.random() * maxSteps) + 1) * lcMA * sign
+        : maxErrorMA * sign;
+    }
+    const actMA = idealMA + errorMA;
+    const fsError = (errorMA / 20) * 100;
+    const pressureText = stdVal.toFixed(lcDecimals);
+    return {
+      calPoint: pressureText,
+      uucReading: pressureText,
+      idealMA: formatIdealMilliamp(idealMA),
+      actMA: actMA.toFixed(3),
+      error: Math.abs(fsError).toFixed(3),
+      cmc: cmcText,
+      unit: unitLabel,
+    };
+  });
+  return { type: "PRESSURE_TRANSMITTER_P03", unit: unitLabel, points };
+}
+
 export function generateAutomatedReadings(row = {}) {
+  if (isTransmitterRow(row)) return generateTransmitterReadings(row);
+  if (isGaugeP01Row(row)) return generateGaugeP01Readings(row);
+  if (isD37Row(row)) return generateD37Readings(row);
+  if (isD27Row(row)) return generateD27Readings(row);
+  if (isD41Row(row)) return generateD41Readings(row);
   if (isD32Row(row)) return generateD32Readings(row);
   if (isD31Row(row)) return generateD31Readings(row);
   if (isD19Row(row)) return generateD19Readings(row);
@@ -2816,13 +4311,16 @@ export function generateAutomatedReadings(row = {}) {
   if (isD25Row(row)) return generateD25Readings(row);
   if (isTapeRow(row)) return generateTapeReadings(row);
   if (isD17Row(row)) return generateD17Readings(row);
-  if (isRodRow(row)) return generateRodReadings(row);
+  if (isRodRow(row)) return generateD12Readings(row);
   if (isD09Row(row)) return generateD09Readings(row);
   if (isAngularRow(row)) return generateAngularReadings(row);
   if (isDimensionalUmRow(row)) return generateDimensionalUmReadings(row);
   if (isVernierRow(row)) return generateVernierReadings(row);
   if (isUaTachometerRow(row)) return generateTachometerReadings(row);
-  if (isR09Row(row)) return generateR09Readings(row);
+  if (isThermoHygrometerRow(row) || isR09Row(row)) return generateR09Readings(row);
+  if (isThermalT02Row(row)) return generateThermalT02Readings(row);
+  if (isT06Row(row)) return generateT06Readings(row);
+  if (isThermalT07Row(row)) return generateThermalT07Readings(row);
   if (isR10Row(row)) return generateR10Readings(row);
   if (isR14Row(row)) return generateR14Readings(row);
   if (
@@ -3119,7 +4617,7 @@ function formatLcValue(value, decimals) {
 
 export function applyCalibrationFormats(rows, leastCount, cmcValue, resultUsed, options = {}) {
   const readingType = String(rows?.type || "").toUpperCase();
-  if (readingType === "TACHOMETER" || readingType === "VERNIER" || readingType === "DIMENSIONAL_UM" || readingType === "ANGULAR_DEG_MIN" || readingType === "DIMENSIONAL_D09" || readingType === "CUBE_MOULD" || readingType === "TWO_COLUMN_RODS" || readingType === "DIMENSIONAL_D17" || readingType === "LENGTH_GAUGE_D17" || readingType === "MEASURING_TAPE_D23" || readingType === "MEASURING_D25" || readingType === "UTG_D40" || readingType === "DIMENSIONAL_D42" || readingType === "MICROMETER_D18" || readingType === "FILLET_WELD_D20" || readingType === "AGGREGATE_D21" || readingType === "TUBULAR_MICROMETER_D22" || readingType === "FEELER_GAUGE_D19" || readingType === "RADIUS_GAUGE_D31" || readingType === "MASTER_MEASUREMENT_D32") {
+  if (readingType === "TACHOMETER" || readingType === "VERNIER" || readingType === "DIMENSIONAL_UM" || readingType === "ANGULAR_DEG_MIN" || readingType === "DIMENSIONAL_D09" || readingType === "CUBE_MOULD" || readingType === "TWO_COLUMN_RODS" || readingType === "DIMENSIONAL_D17" || readingType === "LENGTH_GAUGE_D17" || readingType === "MEASURING_TAPE_D23" || readingType === "D-23" || readingType === "D-24" || readingType === "MEASURING_D25" || readingType === "UTG_D40" || readingType === "DIMENSIONAL_D42" || readingType === "MICROMETER_D18" || readingType === "FILLET_WELD_D20" || readingType === "AGGREGATE_D21" || readingType === "TUBULAR_MICROMETER_D22" || readingType === "FEELER_GAUGE_D19" || readingType === "RADIUS_GAUGE_D31" || readingType === "MASTER_MEASUREMENT_D32" || readingType === "DIMENSIONAL_D41" || readingType === "PISTOL_CALIPER_D27" || readingType === "TEST_SIEVE_D37" || readingType === "DEPTH_MICROMETER_D12" || readingType === "PRESSURE_GAUGE_P01" || readingType === "PRESSURE_TRANSMITTER_P03" || readingType === "TEMPERATURE_HUMIDITY_T01" || readingType === "TEMPERATURE_T02_T05") {
     return rows;
   }
   const uucDecimals = lcDecimals(leastCount);
@@ -3141,6 +4639,8 @@ export function applyCalibrationFormats(rows, leastCount, cmcValue, resultUsed, 
     layout === "R-11" ||
     layout === "E01" ||
     layout === "E02" ||
+    layout === "E03" ||
+    layout === "E04" ||
     layout === "R-12" ||
     layout === "R-14" ||
     layout === "R-15";
@@ -3167,6 +4667,12 @@ export function applyCalibrationFormats(rows, leastCount, cmcValue, resultUsed, 
     isD19Readings(rows) ||
     isD31Readings(rows) ||
     isD32Readings(rows) ||
+    isD41Readings(rows) ||
+    isD27Readings(rows) ||
+    isD37Readings(rows) ||
+    isD12Readings(rows) ||
+    isGaugeP01Readings(rows) ||
+    isTransmitterReadings(rows) ||
     !Array.isArray(rows)
   ) {
     return rows;

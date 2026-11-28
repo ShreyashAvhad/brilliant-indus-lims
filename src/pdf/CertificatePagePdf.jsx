@@ -13,6 +13,7 @@ import {
   r14UnitDefaults,
   matchesR14UucId,
   matchesR15UucId,
+  timerUnitOf,
   isDimensionalUmRow,
   isRodRow,
   isD22Row,
@@ -23,6 +24,24 @@ import {
   isTapeRow,
   isUtgRow,
   isD20Row,
+  isD37Row,
+  sieveUnitOf,
+  isTransmitterRow,
+  withTransmitterMultimeter,
+  selectCompoundGaugeMasters,
+  isT01Row,
+  T01_SOURCE_USED,
+  isThermalT02Row,
+  thermalSourceLines,
+  isT06Row,
+  T06_SOURCE_USED,
+  isThermalT07Row,
+  thermalAdvancedSourceLines,
+  isThermalCertificate,
+  isMultimeterCertificate,
+  MULTIMETER_STANDARD_EQUIPMENT,
+  isLowResistanceCertificate,
+  lowResistanceMasters,
 } from "../utils/readings";
 
 registerCertificateFonts();
@@ -60,6 +79,22 @@ function PdfCell({ width, last, header, fontFamily, children }) {
       {children == null || children === "" ? " " : children}
     </Text>
   );
+}
+
+function isEarthInsulationCert(cert = {}) {
+  return (
+    isR14Row(cert) ||
+    String(cert.template || "").toUpperCase() === "R-14" ||
+    matchesR14UucId(cert.instrumentId, cert.uuc_id, cert.descriptionOfUUC, cert.id)
+  );
+}
+
+function earthInsulationRangeText(value) {
+  return String(value ?? "")
+    .replace(/[\u03A9\u2126]/g, "Ohm")
+    .replace(/@/g, " @ ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function sanitizePdfText(value) {
@@ -155,8 +190,9 @@ function buildRangeDisplay(cert, profile) {
     const max = cert.rangeMax ?? cert.range_max ?? "";
     const minText = String(min).trim();
     const maxText = String(max).trim();
-    if (minText && maxText) return `${minText} to ${maxText} mm`;
-    return `${maxText || minText} mm`.trim();
+    const unit = cert.unit || profile.uucUnit || "";
+    if (minText && maxText) return `${minText} to ${maxText}${unit ? ` ${unit}` : ""}`.trim();
+    return `${maxText || minText}${unit ? ` ${unit}` : ""}`.trim();
   }
   if (
     isRodRow(cert) ||
@@ -168,7 +204,7 @@ function buildRangeDisplay(cert, profile) {
       Array.isArray(cert.rods) && cert.rods.length
         ? cert.rods
         : [{ min: cert.rangeMin ?? "", max: cert.rangeMax ?? "" }];
-    const unit = profile.uucUnit || "mm";
+    const unit = cert.unit || profile.uucUnit || "mm";
     return rods
       .map((rod) => `${rod.min} to ${rod.max} ${unit}`.replace(/\s+/g, " ").trim())
       .join(", ");
@@ -188,7 +224,7 @@ function buildRangeDisplay(cert, profile) {
   ) {
     const min = cert.rangeMin ?? cert.range_min ?? "";
     const max = cert.rangeMax ?? cert.range_max ?? "";
-    return `${min} to ${max} min`.replace(/\s+/g, " ").trim();
+    return `${min} to ${max} ${timerUnitOf(cert)}`.replace(/\s+/g, " ").trim();
   }
   if (
     isR14Row(rangeRow) ||
@@ -210,17 +246,32 @@ function buildRangeDisplay(cert, profile) {
     !matchesR15UucId(cert.instrumentId, cert.uuc_id, cert.descriptionOfUUC) &&
     (String(cert.template || "").toUpperCase() === "R-12" ||
       String(cert.result_used || profile.result_used || "").toUpperCase() ===
-        "R-12" ||
-      /U-E03|U-E04|U-E05|U-E06/i.test(
-        String(cert.instrumentId || cert.uuc_id || cert.descriptionOfUUC || ""),
-      ));
+        "R-12");
   if (isR12) {
     const min = cert.rangeMin ?? cert.range_min ?? "";
     const max = cert.rangeMax ?? cert.range_max ?? "";
     const unit = cert.r12_unit || cert.r12_range_unit || "";
     return `${min} to ${max} ${unit}`.replace(/\s+/g, " ").trim();
   }
-  return formatUucRangeDisplay(rangeRow, profile.uucUnit);
+  return formatUucRangeDisplay(rangeRow, cert.unit || profile.uucUnit || "");
+}
+
+function multimeterParameterText(customPoints) {
+  let pts = [];
+  try {
+    pts = typeof customPoints === "string" ? JSON.parse(customPoints) : (customPoints || []);
+  } catch {
+    pts = [];
+  }
+  if (!Array.isArray(pts)) pts = [];
+  const params = new Set();
+  pts.forEach((pt) => {
+    const p = String(pt?.parameter || "").toUpperCase();
+    if (p.includes("VOLTAGE") || p.includes("V")) params.add("Voltage");
+    else if (p.includes("RESISTANCE") || p.includes("OHM")) params.add("Resistance");
+    else if (p.includes("CURRENT") || p.includes("A")) params.add("Current");
+  });
+  return Array.from(params).join(", ") || "Voltage, Current, Resistance";
 }
 
 function formatRangeString(rangeStr) {
@@ -268,10 +319,38 @@ function CertificateMetaHeader({ cert, displayULR }) {
   );
 }
 
+function calibrationRowCount(cert) {
+  const data = cert?.calibrationData ?? cert?.readings;
+  if (Array.isArray(data)) return data.length;
+  if (Array.isArray(data?.points)) return data.points.length;
+  if (Array.isArray(data?.rows)) return data.rows.length;
+  return 0;
+}
+
 export default function CertificatePagePdf({ cert }) {
-  const masters = Array.isArray(cert.masters)
-    ? cert.masters
-    : mappedMasters(cert.equipment);
+  const masters = isLowResistanceCertificate(cert)
+    ? lowResistanceMasters(cert)
+    : isMultimeterCertificate(cert)
+    ? MULTIMETER_STANDARD_EQUIPMENT
+    : withTransmitterMultimeter(
+    selectCompoundGaugeMasters(
+      Array.isArray(cert.masters) ? cert.masters : mappedMasters(cert.equipment),
+      {
+        instrumentId: cert.instrumentId,
+        uuc_id: cert.uuc_id,
+        rangeMin: cert.rangeMin ?? cert.range_min,
+        rangeMax: cert.rangeMax ?? cert.range_max,
+        uucData: cert.uucData || cert.equipment?.uuc || {},
+      },
+    ),
+    {
+      instrumentId: cert.instrumentId,
+      uuc_id: cert.uuc_id,
+      rangeMax: cert.rangeMax ?? cert.range_max,
+      range_max: cert.rangeMax ?? cert.range_max,
+      uucData: cert.uucData || cert.equipment?.uuc || {},
+    },
+  );
   const uucData = cert.uucData || cert.equipment?.uuc || {};
   const profile =
     cert.profile ||
@@ -283,9 +362,15 @@ export default function CertificatePagePdf({ cert }) {
     });
   const notes = profile.conversionNote
     ? [...BASE_NOTES, profile.conversionNote]
-    : BASE_NOTES;
+    : [...BASE_NOTES];
+  if (isThermalCertificate(cert)) {
+    notes.push(`${notes.length + 1}. Temperature Scale: ITS-90.`);
+  }
   const displayULR = cert.ulrNo || displayUlrFromCert(cert);
-  const rangeText = sanitizePdfText(buildRangeDisplay(cert, profile));
+  const builtRange = buildRangeDisplay(cert, profile);
+  const rangeText = isEarthInsulationCert(cert)
+    ? earthInsulationRangeText(builtRange)
+    : sanitizePdfText(builtRange);
   const description = [cert.descriptionOfUUC, cert.uucSubType]
     .filter(Boolean)
     .join(" ");
@@ -341,6 +426,11 @@ export default function CertificatePagePdf({ cert }) {
         <ColonRow label="Description" bold>
           {description}
         </ColonRow>
+        {isMultimeterCertificate(cert) ? (
+          <ColonRow label="Parameters">
+            {multimeterParameterText(cert.customPoints)}
+          </ColonRow>
+        ) : (
         <ColonRow label="Range">
           {isD31Row(cert) || isD31Row({ instrumentId: cert.instrumentId, uuc_id: cert.uuc_id })
             ? radiusRangeText(cert.radius_points)
@@ -348,8 +438,11 @@ export default function CertificatePagePdf({ cert }) {
             ? feelerRangeText(cert.feeler_points)
             : isD20Row(cert) || isD20Row({ instrumentId: cert.instrumentId, uuc_id: cert.uuc_id })
             ? `${cert.range_min || cert.rangeMin || 0} To ${cert.range_max || cert.rangeMax || 60}° & ${cert.range_min_len || 5} To ${cert.range_max_len || 35} mm`
+            : isD37Row(cert) || isD37Row({ instrumentId: cert.instrumentId, uuc_id: cert.uuc_id })
+            ? `${cert.rangeMax ?? cert.range_max ?? 0} ${sieveUnitOf(cert)}`
             : formatRangeString(rangeText)}
         </ColonRow>
+        )}
         <ColonRow label="Resolution / LC">
           {isD20Row(cert) || isD20Row({ instrumentId: cert.instrumentId, uuc_id: cert.uuc_id }) ? (
             `${cert.lc || cert.leastCount || cert.resolution || "2"}° & ${cert.lc_len || "1"} mm`
@@ -367,10 +460,10 @@ export default function CertificatePagePdf({ cert }) {
           )}
         </ColonRow>
 
-        <ColonRow label="MAKE">{cert.make || " "}</ColonRow>
+        <ColonRow label="MAKE">{cert.make || "--"}</ColonRow>
         <ColonRow label="ACCURACY">{cert.accuracy || " "}</ColonRow>
         <ColonRow label="ID.NO" bold>
-          {cert.idNumber || " "}
+          {cert.idNumber || cert.id_no || "--"}
         </ColonRow>
 
         <ColonRow label="Location">{cert.location || "--"}</ColonRow>
@@ -385,6 +478,48 @@ export default function CertificatePagePdf({ cert }) {
         <ColonRow label="Discipline" bold>
           {profile.discipline || " "}
         </ColonRow>
+        {isT01Row(cert) && (
+          <ColonRow label="Source Used" bold>
+            <Text style={{ fontFamily: "Times-Bold", fontSize: 10, lineHeight: 1.05 }}>
+              {T01_SOURCE_USED}
+            </Text>
+          </ColonRow>
+        )}
+        {isT06Row(cert) && (
+          <ColonRow label="Source Used" bold>
+            <Text style={{ fontFamily: "Times-Bold", fontSize: 10, lineHeight: 1.05 }}>
+              {T06_SOURCE_USED}
+            </Text>
+          </ColonRow>
+        )}
+        {isThermalT07Row(cert) && thermalAdvancedSourceLines(cert).length > 0 && (
+          <ColonRow label="Source Used" bold>
+            <View>
+              {thermalAdvancedSourceLines(cert).map((line) => (
+                <Text
+                  key={line}
+                  style={{ fontFamily: "Times-Bold", fontSize: 10, lineHeight: 1.15 }}
+                >
+                  {line}
+                </Text>
+              ))}
+            </View>
+          </ColonRow>
+        )}
+        {isThermalT02Row(cert) && thermalSourceLines(cert).length > 0 && (
+          <ColonRow label="Source Used" bold>
+            <View>
+              {thermalSourceLines(cert).map((line) => (
+                <Text
+                  key={line}
+                  style={{ fontFamily: "Times-Bold", fontSize: 10, lineHeight: 1.15 }}
+                >
+                  {line}
+                </Text>
+              ))}
+            </View>
+          </ColonRow>
+        )}
         <ColonRow label="Reference Standard/Cal. Procedure No.">
           {profile.procedure || " "}
         </ColonRow>
@@ -435,14 +570,18 @@ export default function CertificatePagePdf({ cert }) {
       </View>
 
       {/* Results may wrap to page 2 only when the table is long */}
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { textAlign: "center" }]}>
+      <View style={[styles.section, { marginBottom: 0, paddingBottom: 1 }]}>
+        <Text style={[styles.sectionTitle, { textAlign: "center", marginBottom: 0 }]}>
           CALIBRATION RESULTS
         </Text>
-        <CalibrationResultsPdf cert={cert} profile={profile} />
+        <CalibrationResultsPdf
+          cert={cert}
+          profile={profile}
+          compact={calibrationRowCount(cert) >= 24}
+        />
       </View>
 
-      {/* Keep footer together on page 1 when there is room (tighter bottom margin) */}
+      {/* Keep the signature block together, pulled up so a near-full table stays on page 1 */}
       <View style={styles.closingBlock} wrap={false}>
         <View style={styles.sigRow}>
           <View style={styles.sigBlock}>

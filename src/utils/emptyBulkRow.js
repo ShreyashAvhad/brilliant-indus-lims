@@ -30,6 +30,7 @@ export function makeEmptyRow(key) {
     instrumentError: null,
 
     make: "",
+    location: "",
     rangeMin: "",
     rangeMax: "",
     r12_unit: "V",
@@ -71,7 +72,7 @@ export function makeEmptyRow(key) {
     lc: "",
     lc_len: "",
     accuracy: "2.0",
-    pointCount: 10,
+    pointCount: 5,
     idNo: "",
     calDate: dayjs(),
     dueDate: dayjs().add(1, "year"),

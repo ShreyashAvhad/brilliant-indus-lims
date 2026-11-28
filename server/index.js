@@ -49,6 +49,80 @@ function mapInstrument(row) {
   };
 }
 
+function isHydraulicPressureGaugeId(id) {
+  return /(?:^|[^A-Z0-9])(?:U-)?P-?0(?:1|2|3|4|5|8)(?!\d)/i.test(String(id || ""));
+}
+
+function masterCapacity(master) {
+  const stored = Number(master?.range_max);
+  if (Number.isFinite(stored) && stored > 0) return stored;
+  const nums = String(master?.range_text || "").match(/-?\d+(?:\.\d+)?/g);
+  if (!nums) return null;
+  const values = nums.map(Number).filter((n) => Number.isFinite(n));
+  return values.length ? Math.max(...values) : null;
+}
+
+function isCompoundOrVacuumGaugeId(id) {
+  return /(?:^|[^A-Z0-9])(?:U-)?P-?(?:0(?:6|7|9)|10)(?!\d)/i.test(String(id || ""));
+}
+
+function masterSpan(master) {
+  const nums = String(master?.range_text || "").match(/-?\d+(?:\.\d+)?/g);
+  const values = (nums || []).map(Number).filter((n) => Number.isFinite(n));
+  const storedMax = Number(master?.range_max);
+  const storedMin = Number(master?.range_min);
+  return {
+    min: values.length ? Math.min(...values) : (Number.isFinite(storedMin) ? storedMin : 0),
+    max: values.length
+      ? Math.max(...values)
+      : (Number.isFinite(storedMax) && storedMax > 0 ? storedMax : null),
+  };
+}
+
+function selectDualGaugeMasters(masters, span) {
+  const min = Number(span?.min);
+  const max = Number(span?.max);
+  const chosen = [];
+  const seen = new Set();
+  const push = (master) => {
+    if (!master) return;
+    const key = String(master.id || master.id_no || "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    chosen.push(master);
+  };
+  if (Number.isFinite(min) && min < 0) {
+    const vacuum = masters.filter((master) => masterSpan(master).min < 0);
+    const covering = vacuum.filter((master) => masterSpan(master).min <= min + 1e-9);
+    const pool = (covering.length ? covering : vacuum).slice();
+    pool.sort((a, b) => (
+      covering.length
+        ? masterSpan(b).min - masterSpan(a).min
+        : masterSpan(a).min - masterSpan(b).min
+    ));
+    push(pool[0]);
+  }
+  if (Number.isFinite(max) && max > 0) {
+    const pressure = masters.filter((master) => masterSpan(master).min >= 0);
+    const best = selectCoveringMaster(pressure.length ? pressure : masters, max);
+    push(best[0]);
+  }
+  return chosen.length ? chosen : masters;
+}
+
+function selectCoveringMaster(masters, rangeMax) {
+  const target = Number(rangeMax);
+  if (!Number.isFinite(target) || !masters.length) return masters;
+  const ranked = masters
+    .map((master) => ({ master, cap: masterCapacity(master) }))
+    .filter((item) => item.cap != null);
+  const covering = ranked.filter((item) => item.cap + 1e-9 >= target);
+  const pool = covering.length ? covering : ranked;
+  if (!pool.length) return masters;
+  pool.sort((a, b) => (covering.length ? a.cap - b.cap : b.cap - a.cap));
+  return [pool[0].master];
+}
+
 function mapMaster(row) {
   if (!row) return null;
   return {
@@ -696,8 +770,16 @@ app.get("/api/match-master", async (req, res) => {
     return res.status(404).json({ error: "Listed master not found in master_fullnfinal" });
   }
 
+  const userSpan = parseUserSpan(req.query);
+  const matchedMasters =
+    isHydraulicPressureGaugeId(uucId) && userRange != null
+      ? selectCoveringMaster(masters, userRange)
+      : isCompoundOrVacuumGaugeId(uucId) && userSpan
+        ? selectDualGaugeMasters(masters, userSpan)
+        : masters;
+
   res.json({
-    masters,
+    masters: matchedMasters,
     uuc,
     result_used: uuc.result_used,
     cmc_min: uuc.cmc_min,

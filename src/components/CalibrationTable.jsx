@@ -29,7 +29,7 @@ import {
   uncertaintyUnitLabel,
   withCmcValue,
 } from "../utils/resultTable";
-import { pickCmc, expandR08Rows, compoundCmcForReading, r09CmcForChannel, isR09Readings, r10Error, electroDisplayGroups, r12ReadingOf, r14ReadingOf, r15ReadingOf, isR15Readings, isR15Row, matchesR15UucId, isTachometerReadings, tachometerDisplayRows, isVernierReadings, vernierDisplayRows, isDimensionalUmReadings, dimensionalUmDisplayRows, isAngularReadings, angularDisplayRows, isD09Readings, d09DisplayRows, isRodReadings, rodDisplayRows, isD17Readings, d17DisplayRows, isTapeReadings, tapeDisplayRows, isD25Readings, d25DisplayRows, isUtgReadings, utgDisplayRows, isD42Readings, d42DisplayRows, isD18Readings, d18DisplayRows, isD20Readings, isD21Readings, isD22Readings, isD19Readings, isD31Readings, isD32Readings } from "../utils/readings";
+import { pickCmc, expandR08Rows, compoundCmcForReading, r09CmcForChannel, isR09Readings, r10Error, electroDisplayGroups, isMultimeterReadings, r12ReadingOf, r14ReadingOf, r15ReadingOf, isR15Readings, isR15Row, matchesR15UucId, isTachometerReadings, tachometerDisplayRows, isVernierReadings, vernierDisplayRows, isDimensionalUmReadings, dimensionalUmDisplayRows, isAngularReadings, angularDisplayRows, isD09Readings, d09DisplayRows, isRodReadings, rodDisplayRows, isD17Readings, d17DisplayRows, isTapeReadings, tapeDisplayRows, isD25Readings, d25DisplayRows, isUtgReadings, utgDisplayRows, isD42Readings, d42DisplayRows, isD18Readings, d18DisplayRows, isD20Readings, isD21Readings, isD22Readings, isD19Readings, isD31Readings, isD32Readings, isD41Readings, isD27Readings, isD37Readings, isD12Readings, isGaugeP01Readings, isTransmitterReadings, isThermalT02Readings, isLowResistanceReadings } from "../utils/readings";
 import { pressureUnitLabel, toBar } from "../utils/pressureUnits";
 
 const cellHead = {
@@ -263,6 +263,90 @@ function FeelerHalf({ points }) {
   );
 }
 
+function TestSieveTable({ data }) {
+  const show = (value, unit) => {
+    const text = value == null || value === "" ? "" : String(value);
+    return unit ? `${text} ${unit}` : text || " ";
+  };
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const headers = [
+    "Dimension of unit under calibration",
+    "Measured reading on master (average of 60 reading)",
+    "Error",
+    "Uncertainty",
+  ];
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          {headers.map((label) => (
+            <TableCell key={label} align="center" sx={{ ...cellHead, fontSize: 11, lineHeight: 1.2 }}>
+              {label}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {points.map((pt, idx) => (
+          <TableRow key={idx}>
+            <TableCell align="center" sx={cellBody}>{show(pt.standard, pt.unit)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.uuc, pt.unit)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.error, pt.unit)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.cmc, pt.unit)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </ResultsShell>
+  );
+}
+
+function PistolCaliperTable({ data }) {
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const half = Math.ceil(points.length / 2);
+  const headers = [
+    "Standard Dimension (mm)",
+    "Measured Reading on UUC (mm)",
+    "Error (mm)",
+    "Uncertainty",
+  ];
+  const halfTable = (rows) => (
+    <Table size="small" sx={{ borderCollapse: "collapse", width: "49%" }}>
+      <TableHead>
+        <TableRow>
+          {headers.map((label) => (
+            <TableCell key={label} align="center" sx={{ ...cellHead, fontSize: 11, lineHeight: 1.2 }}>
+              {label}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {rows.map((pt, idx) => (
+          <TableRow key={idx}>
+            <TableCell align="center" sx={cellBody}>{show(pt.standard)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.uuc)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.error)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.cmc)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+  const right = points.slice(half);
+  return (
+    <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography fontWeight="bold" gutterBottom textAlign="center" variant="subtitle1">
+        CALIBRATION RESULTS
+      </Typography>
+      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+        {halfTable(points.slice(0, half))}
+        {right.length > 0 ? halfTable(right) : <Box sx={{ width: "49%" }} />}
+      </Box>
+    </Paper>
+  );
+}
+
 function FeelerGaugeTable({ data }) {
   const points = Array.isArray(data?.points) ? data.points : [];
   const half = Math.ceil(points.length / 2);
@@ -276,6 +360,38 @@ function FeelerGaugeTable({ data }) {
         <FeelerHalf points={points.slice(half)} />
       </Box>
     </Paper>
+  );
+}
+
+function DimensionalD41Table({ data }) {
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const headers = [
+    "Standard Dimension (mm)",
+    "Measured Reading on UUC (mm)",
+    "Error (mm)",
+    "Uncertainty",
+  ];
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          {headers.map((label) => (
+            <TableCell key={label} align="center" sx={cellHead}>{label}</TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {points.map((pt, idx) => (
+          <TableRow key={idx}>
+            <TableCell align="center" sx={cellBody}>{show(pt.standard)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.uuc)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.error)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.cmc)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </ResultsShell>
   );
 }
 
@@ -335,6 +451,160 @@ function RadiusGaugeTable({ data }) {
       {section("Internal Radius", data?.internalPoints)}
       {section("External Radius", data?.externalPoints)}
     </Paper>
+  );
+}
+
+function PressureTransmitterTable({ data }) {
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const unitLabel = data?.unit || points[0]?.unit || "bar";
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          <TableCell align="center" sx={cellHead}>CAL. POINT</TableCell>
+          <TableCell align="center" sx={cellHead}>GAUGE READINGS UUC</TableCell>
+          <TableCell align="center" sx={cellHead}>CORRESPONDING VALUE ON UUC</TableCell>
+          <TableCell align="center" sx={cellHead}>ACTUAL OBSERVATION VALUE ON UUC</TableCell>
+          <TableCell align="center" sx={cellHead}>ERROR</TableCell>
+          <TableCell align="center" sx={cellHead}>Uncertainty</TableCell>
+        </TableRow>
+        <TableRow>
+          {[unitLabel, unitLabel, "mA", "mA", "% fs", "mA"].map((label, idx) => (
+            <TableCell key={`p03-unit-${idx}`} align="center" sx={cellHead}>{label}</TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {points.map((pt, idx) => (
+          <TableRow key={idx}>
+            <TableCell align="center" sx={cellBody}>{show(pt.calPoint)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.uucReading)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.idealMA)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.actMA)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.error)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.cmc)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </ResultsShell>
+  );
+}
+
+function PressureGaugeTable({ data }) {
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const unitLabel = data?.unit || points[0]?.unit || "bar";
+  const units = [unitLabel, "bar", "↑M1 (bar)", "↓M2 (bar)", "bar", "bar", "%", "bar", "bar"];
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          <TableCell align="center" colSpan={2} sx={cellHead}>
+            UUC Reading
+            <br />
+            Pind
+          </TableCell>
+          <TableCell align="center" colSpan={2} sx={cellHead}>
+            Reading of Master
+            <br />
+            Pstd
+          </TableCell>
+          <TableCell align="center" sx={cellHead}>
+            Mean value
+            <br />
+            {"\u1E56=(M1+M2)/2"}
+          </TableCell>
+          <TableCell align="center" sx={cellHead}>
+            Deviation
+            <br />
+            {"\u0394P=\u1E56 - Pind"}
+          </TableCell>
+          <TableCell align="center" sx={cellHead}>
+            Error
+            <br />
+            F.S
+          </TableCell>
+          <TableCell align="center" sx={cellHead}>
+            Hysteresis
+            <br />
+            h= |M2-M1|
+          </TableCell>
+          <TableCell align="center" sx={cellHead}>
+            ±Expanded uncertainty
+            <br />
+            (k=2) U
+          </TableCell>
+        </TableRow>
+        <TableRow>
+          {units.map((label, idx) => (
+            <TableCell key={`p01-unit-${idx}`} align="center" sx={cellHead}>{label}</TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {points.map((pt, idx) => (
+          <TableRow key={idx}>
+            <TableCell align="center" sx={cellBody}>{show(pt.nominalUUC)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.pInd)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.m1)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.m2)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.mean)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.deviation)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.fsError)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.hysteresis)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.cmc)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </ResultsShell>
+  );
+}
+
+function DepthMicrometerTable({ data }) {
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const micPoints = Array.isArray(data?.micPoints) ? data.micPoints : [];
+  const extPoints = Array.isArray(data?.extPoints) ? data.extPoints : [];
+  const headers = [
+    "Standard Dimension (mm)",
+    "Measured Dimension on UUC (mm)",
+    "Error (mm)",
+    "Uncertainty",
+  ];
+  const cells = (pt) => [pt.standard, pt.uuc, pt.error, pt.cmc];
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          {headers.map((label) => (
+            <TableCell key={label} align="center" sx={cellHead}>{label}</TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {micPoints.map((pt, idx) => (
+          <TableRow key={`mic-${idx}`}>
+            {cells(pt).map((value, col) => (
+              <TableCell key={col} align="center" sx={cellBody}>{show(value)}</TableCell>
+            ))}
+          </TableRow>
+        ))}
+        {extPoints.length > 0 ? (
+          <TableRow>
+            <TableCell align="center" colSpan={4} sx={{ ...cellHead, fontWeight: "bold" }}>
+              Extension Rod
+            </TableCell>
+          </TableRow>
+        ) : null}
+        {extPoints.map((pt, idx) => (
+          <TableRow key={`ext-${idx}`}>
+            {cells(pt).map((value, col) => (
+              <TableCell key={col} align="center" sx={cellBody}>{show(value)}</TableCell>
+            ))}
+          </TableRow>
+        ))}
+      </TableBody>
+    </ResultsShell>
   );
 }
 
@@ -519,6 +789,7 @@ function TapeTable({ rows }) {
           <TableCell align="center" sx={cellHead}>Standard Reading (mm)</TableCell>
           <TableCell align="center" sx={cellHead}>Measured reading on UUC (mm)</TableCell>
           <TableCell align="center" sx={cellHead}>Error (mm)</TableCell>
+          <TableCell align="center" sx={cellHead}>Uncertainty</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
@@ -527,6 +798,7 @@ function TapeTable({ rows }) {
             <TableCell align="center" sx={cellBody}>{show(pt.standard)}</TableCell>
             <TableCell align="center" sx={cellBody}>{show(pt.uuc)}</TableCell>
             <TableCell align="center" sx={cellBody}>{show(pt.error)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{show(pt.cmc)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -938,7 +1210,71 @@ function R08Table({ unit, cmc, rows }) {
   );
 }
 
+function MultimeterTable({ data }) {
+  const titles = [
+    "Cal. Point/Range",
+    "Std. Reading",
+    "UUC Reading",
+    "Deviation",
+    "Expanded Uncertainty",
+  ];
+  const grouped = data?.groupedData || {};
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          {titles.map((title) => (
+            <TableCell key={title} align="center" sx={cellHead}>
+              {title}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {Object.entries(grouped).map(([parameter, ranges]) => (
+          <React.Fragment key={parameter}>
+            <TableRow>
+              <TableCell colSpan={5} align="left" sx={cellHead}>
+                {parameter}
+              </TableCell>
+            </TableRow>
+            {(ranges || []).map((rangeData, rangeIdx) => (
+              <React.Fragment key={`${parameter}-${rangeIdx}`}>
+                <TableRow>
+                  {[0, 1, 2, 3].map((col) => (
+                    <TableCell key={col} align="center" sx={cellHead}>
+                      {rangeData.unit}
+                    </TableCell>
+                  ))}
+                  <TableCell align="center" sx={cellHead}>%</TableCell>
+                </TableRow>
+                {(rangeData.points || []).map((pt, ptIdx) => {
+                  const centerIdx = Math.floor((rangeData.points || []).length / 2);
+                  return (
+                  <TableRow key={ptIdx}>
+                    <TableCell align="center" sx={{ ...cellBody, fontWeight: ptIdx === centerIdx ? 700 : 400 }}>
+                      {ptIdx === centerIdx ? cellText(rangeData.rangeMax) : " "}
+                    </TableCell>
+                    <TableCell align="center" sx={cellBody}>{cellText(pt.masterReading)}</TableCell>
+                    <TableCell align="center" sx={cellBody}>{cellText(pt.uucReading)}</TableCell>
+                    <TableCell align="center" sx={cellBody}>{cellText(pt.deviation)}</TableCell>
+                    <TableCell align="center" sx={cellBody}>{cellText(pt.cmc)}</TableCell>
+                  </TableRow>
+                  );
+                })}
+              </React.Fragment>
+            ))}
+          </React.Fragment>
+        ))}
+      </TableBody>
+    </ResultsShell>
+  );
+}
+
 function ElectroTable({ data, cmcValue, headers }) {
+  if (isMultimeterReadings(data)) {
+    return <MultimeterTable data={data} />;
+  }
   const groups = electroDisplayGroups(data);
   const titles = headers || [
     "Cal. Point/Range",
@@ -1134,56 +1470,110 @@ function R14Table({ data, testVoltage }) {
   );
 }
 
-function R15Table({ data, cmcValue }) {
-  const payload = r15ReadingOf(data);
-  const points = Array.isArray(payload.points) ? payload.points : [];
+function lowResistanceRows(rangeObj) {
+  const rows = [];
+  Object.entries(rangeObj?.subGroups || {}).forEach(([stdUnit, points]) => {
+    rows.push({ kind: "unit", stdUnit, rangeUnit: rangeObj.rangeUnit });
+    (points || []).forEach((point) => rows.push({ kind: "point", ...point }));
+  });
+  const center = Math.floor(rows.length / 2);
+  return rows.map((row, index) => ({ ...row, showLabel: index === center && rows.length > 0 }));
+}
+
+function LowResistanceTable({ data }) {
+  const grouped = data?.groupedData && typeof data.groupedData === "object" ? data.groupedData : {};
   return (
     <ResultsShell>
       <TableHead>
         <TableRow>
-          <TableCell align="center" sx={cellHead}>
-            Calibration Points in
-            <br />
-            Min
+          <TableCell align="left" colSpan={5} sx={cellHead}>
+            Parameter : DC Resistance (4 Wire)
           </TableCell>
-          <TableCell align="center" sx={cellHead}>
-            Calibration Points In
-            <br />
-            Sec
-          </TableCell>
-          <TableCell align="center" sx={cellHead}>
-            Measured on Ref. Standard
-            <br />
-            Sec
-          </TableCell>
-          <TableCell align="center" sx={cellHead}>
-            Measured on UUC (Unit under calibration)
-            <br />
-            Sec
-          </TableCell>
-          <TableCell align="center" sx={cellHead}>
-            Error
-            <br />
-            Sec
-          </TableCell>
-          <TableCell align="center" sx={cellHead}>
-            ±Expanded Uncertainty
-            <br />
-            Sec
-          </TableCell>
+        </TableRow>
+        <TableRow>
+          {["Range", "Std. Reading", "UUC Reading", "Error", "Expanded Uncertainty"].map((label) => (
+            <TableCell key={label} align="center" sx={cellHead}>{label}</TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {Object.entries(grouped).map(([param, ranges]) =>
+          (Array.isArray(ranges) ? ranges : []).map((rangeObj, rangeIndex) =>
+            lowResistanceRows(rangeObj).map((row, rowIndex) => (
+              <TableRow key={`${param}-${rangeIndex}-${rowIndex}`}>
+                <TableCell align="center" sx={{ ...cellBody, fontWeight: row.showLabel ? 700 : 400 }}>
+                  {row.showLabel ? rangeObj.rangeLabel : ""}
+                </TableCell>
+                <TableCell align="center" sx={cellBody}>
+                  {row.kind === "unit" ? row.stdUnit : cellText(row.stdReading)}
+                </TableCell>
+                <TableCell align="center" sx={cellBody}>
+                  {row.kind === "unit" ? row.rangeUnit : cellText(row.uucReading)}
+                </TableCell>
+                <TableCell align="center" sx={cellBody}>
+                  {row.kind === "unit" ? row.stdUnit : cellText(row.error)}
+                </TableCell>
+                <TableCell align="center" sx={cellBody}>
+                  {row.kind === "unit" ? "%" : cellText(row.cmc)}
+                </TableCell>
+              </TableRow>
+            )),
+          ),
+        )}
+      </TableBody>
+    </ResultsShell>
+  );
+}
+
+function R15Table({ data, cmcValue }) {
+  const payload = r15ReadingOf(data);
+  const points = Array.isArray(payload.points) ? payload.points : [];
+  const unit = String(payload.unit || "sec").toLowerCase();
+  const showOriginal = unit.includes("min") || unit.includes("hr");
+  const originalLabel = unit.includes("hr") ? "Hrs" : "Min";
+  const headers = [
+    ...(showOriginal ? [["Calibration Points in", originalLabel]] : []),
+    ["Calibration Points In", "Sec"],
+    ["Measured on Ref. Standard", "Sec"],
+    ["Measured on UUC (Unit under calibration)", "Sec"],
+    ["Error", "Sec"],
+    ["±Expanded Uncertainty", "Sec"],
+  ];
+  const cellsFor = (pt) => {
+    const seconds = pt.setpointSec ?? pt.uucSec;
+    const master = pt.masterReading ?? pt.refSec;
+    const uuc = pt.uucReading ?? pt.uucSec;
+    const original = pt.originalSetpoint ?? pt.min;
+    return [
+      ...(showOriginal ? [original] : []),
+      seconds,
+      master,
+      uuc,
+      pt.error,
+      pt.cmc ?? cmcValue ?? "4.28",
+    ];
+  };
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          {headers.map(([line1, line2]) => (
+            <TableCell key={line1} align="center" sx={cellHead}>
+              {line1}
+              <br />
+              {line2}
+            </TableCell>
+          ))}
         </TableRow>
       </TableHead>
       <TableBody>
         {points.map((pt, idx) => (
           <TableRow key={idx}>
-            <TableCell align="center" sx={cellBody}>{cellText(pt.min)}</TableCell>
-            <TableCell align="center" sx={cellBody}>{cellText(pt.uucSec)}</TableCell>
-            <TableCell align="center" sx={cellBody}>{cellText(pt.refSec)}</TableCell>
-            <TableCell align="center" sx={cellBody}>{cellText(pt.uucSec)}</TableCell>
-            <TableCell align="center" sx={cellBody}>{cellText(pt.error)}</TableCell>
-            <TableCell align="center" sx={cellBody}>
-              {cellText(pt.cmc ?? cmcValue ?? 4.28)}
-            </TableCell>
+            {cellsFor(pt).map((value, col) => (
+              <TableCell key={col} align="center" sx={cellBody}>
+                {cellText(value)}
+              </TableCell>
+            ))}
           </TableRow>
         ))}
       </TableBody>
@@ -1335,7 +1725,7 @@ function R09Table({ data, cmcValue }) {
                   {cellText(row.error)}
                 </TableCell>
                 <TableCell align="center" sx={cellBody}>
-                  {cellText(cmc)}
+                  {cellText(row.cmc || cmc)}
                 </TableCell>
               </TableRow>
             ))}
@@ -1362,6 +1752,35 @@ function R09Table({ data, cmcValue }) {
         r09CmcForChannel(cmcValue, "temp"),
       )}
     </Paper>
+  );
+}
+
+function TemperatureT02Table({ data }) {
+  const points = Array.isArray(data?.points) ? data.points : [];
+  return (
+    <ResultsShell>
+      <TableHead>
+        <TableRow>
+          <TableCell align="center" sx={cellHead}>Calibration Points In</TableCell>
+          <TableCell align="center" sx={cellHead}>Measured Temp. on Ref. Standard</TableCell>
+          <TableCell align="center" sx={cellHead}>Measured Temp. on UUC (Unit under calibration)</TableCell>
+          <TableCell align="center" sx={cellHead}>Error</TableCell>
+          <TableCell align="center" sx={cellHead}>±Expanded Uncertainty</TableCell>
+        </TableRow>
+        <UnitCells cells={["°C", "°C", "°C", "°C", "°C"]} />
+      </TableHead>
+      <TableBody>
+        {points.map((row, idx) => (
+          <TableRow key={idx}>
+            <TableCell align="center" sx={cellBody}>{cellText(row.setpoint)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{cellText(row.masterReading)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{cellText(row.uucReading)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{cellText(row.error)}</TableCell>
+            <TableCell align="center" sx={cellBody}>{cellText(row.cmc)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </ResultsShell>
   );
 }
 
@@ -1435,10 +1854,35 @@ export default function CalibrationTable({ data, profile, uucData }) {
   const d18Data = isD18Readings(data) ? data : null;
   const d20Data = isD20Readings(data) ? data : null;
   const d21Data = isD21Readings(data) ? data : null;
+  const p01Data = isGaugeP01Readings(data) ? data : null;
+  const transmitterData = isTransmitterReadings(data) ? data : null;
+  const d12Data = isD12Readings(data) ? data : null;
   const d22Data = isD22Readings(data) ? data : null;
   const d19Data = isD19Readings(data) ? data : null;
+  const d37Data = isD37Readings(data) ? data : null;
+  const d27Data = isD27Readings(data) ? data : null;
+  const d41Data = isD41Readings(data) ? data : null;
   const d32Data = isD32Readings(data) ? data : null;
   const d31Data = isD31Readings(data) ? data : null;
+  const thermalData = isThermalT02Readings(data) ? data : null;
+  if (thermalData) {
+    return <TemperatureT02Table data={thermalData} />;
+  }
+  if (transmitterData) {
+    return <PressureTransmitterTable data={transmitterData} />;
+  }
+  if (p01Data) {
+    return <PressureGaugeTable data={p01Data} />;
+  }
+  if (d37Data) {
+    return <TestSieveTable data={d37Data} />;
+  }
+  if (d27Data) {
+    return <PistolCaliperTable data={d27Data} />;
+  }
+  if (d41Data) {
+    return <DimensionalD41Table data={d41Data} />;
+  }
   if (d32Data) {
     return <MasterMeasurementTable data={d32Data} />;
   }
@@ -1447,6 +1891,9 @@ export default function CalibrationTable({ data, profile, uucData }) {
   }
   if (d19Data) {
     return <FeelerGaugeTable data={d19Data} />;
+  }
+  if (d12Data) {
+    return <DepthMicrometerTable data={d12Data} />;
   }
   if (d22Data) {
     return <TubularMicrometerTable data={d22Data} />;
@@ -1482,7 +1929,7 @@ export default function CalibrationTable({ data, profile, uucData }) {
       ? vernierDisplayRows(vernierData)
     : tachometerData
       ? tachometerDisplayRows(tachometerData)
-    : layout === "R-09" || layout === "R-11" || layout === "E01" || layout === "E02" || layout === "R-12" || layout === "R-14" || layout === "R-15"
+    : layout === "R-09" || layout === "R-11" || layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06" || layout === "E07" || layout === "E08" || layout === "R-12" || layout === "R-14" || layout === "R-15"
       ? data
       : withCmcValue(data, cmcValue, { cmcBands });
 
@@ -1590,7 +2037,10 @@ export default function CalibrationTable({ data, profile, uucData }) {
       />
     );
   }
-  if (layout === "E01" || layout === "E02") {
+  if (layout === "E07" || layout === "E08" || isLowResistanceReadings(rows)) {
+    return <LowResistanceTable data={rows || {}} />;
+  }
+  if (layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06") {
     return (
       <ElectroTable
         data={rows || []}

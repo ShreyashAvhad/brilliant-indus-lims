@@ -4,7 +4,7 @@ import { StyleSheet } from "@react-pdf/renderer";
 const CM = 28.35;
 const MARGIN_TOP = 4 * CM;
 /** Tighter bottom so signatures/notices stay on page 1 unless results need a 2nd page */
-const MARGIN_BOTTOM = 1.8 * CM;
+const MARGIN_BOTTOM = 1.25 * CM;
 const MARGIN_LEFT = 2 * CM;
 const MARGIN_RIGHT = 1.5 * CM;
 /** Keep all body text inside the outer border */
@@ -157,8 +157,8 @@ export const styles = StyleSheet.create({
   sigRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 2,
-    marginBottom: 1,
+    marginTop: 0,
+    marginBottom: 0,
     paddingHorizontal: 4,
   },
   sigBlock: {
@@ -182,7 +182,7 @@ export const styles = StyleSheet.create({
     paddingRight: 4,
   },
   closingBlock: {
-    marginTop: 1,
+    marginTop: 0,
     paddingHorizontal: 2,
   },
 });

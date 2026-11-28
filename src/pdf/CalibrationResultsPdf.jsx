@@ -21,7 +21,7 @@ import {
   uncertaintyUnitLabel,
   withCmcValue,
 } from "../utils/resultTable";
-import { pickCmc, expandR08Rows, compoundCmcForReading, r09CmcForChannel, isR09Readings, r10Error, isElectroReadings, electroDisplayGroups, isR12Readings, r12ReadingOf, isR14Readings, r14ReadingOf, isR15Readings, r15ReadingOf, isR15Row, matchesR15UucId, isTachometerReadings, tachometerDisplayRows, isVernierReadings, vernierDisplayRows, isDimensionalUmReadings, dimensionalUmDisplayRows, isAngularReadings, angularDisplayRows, isD09Readings, d09DisplayRows, isRodReadings, rodDisplayRows, isD17Readings, d17DisplayRows, isTapeReadings, tapeDisplayRows, isD25Readings, d25DisplayRows, isUtgReadings, utgDisplayRows, isD42Readings, d42DisplayRows, isD18Readings, d18DisplayRows, isD20Readings, isD21Readings, isD22Readings, isD19Readings, isD31Readings, isD32Readings } from "../utils/readings";
+import { pickCmc, expandR08Rows, compoundCmcForReading, r09CmcForChannel, isR09Readings, r10Error, isElectroReadings, isMultimeterReadings, electroDisplayGroups, isR12Readings, r12ReadingOf, isR14Readings, r14ReadingOf, isR15Readings, r15ReadingOf, isR15Row, matchesR15UucId, isTachometerReadings, tachometerDisplayRows, isVernierReadings, vernierDisplayRows, isDimensionalUmReadings, dimensionalUmDisplayRows, isAngularReadings, angularDisplayRows, isD09Readings, d09DisplayRows, isRodReadings, rodDisplayRows, isD17Readings, d17DisplayRows, isTapeReadings, tapeDisplayRows, isD25Readings, d25DisplayRows, isUtgReadings, utgDisplayRows, isD42Readings, d42DisplayRows, isD18Readings, d18DisplayRows, isD20Readings, isD21Readings, isD22Readings, isD19Readings, isD31Readings, isD32Readings, isD41Readings, isD27Readings, isD37Readings, isD12Readings, isGaugeP01Readings, isTransmitterReadings, isThermalT02Readings, isLowResistanceReadings } from "../utils/readings";
 import {
   normalizePressureUnit,
   pressureUnitLabel,
@@ -41,7 +41,10 @@ const toBar = {
   'inHg': 0.0338639
 };
 
+const CompactTableContext = React.createContext(false);
+
 function PdfCell({ width, last, header, fontFamily, noBottom, children }) {
+  const compact = React.useContext(CompactTableContext);
   return (
     <Text
       style={[
@@ -50,6 +53,14 @@ function PdfCell({ width, last, header, fontFamily, noBottom, children }) {
         fontFamily ? { fontFamily, fontWeight: header ? 700 : 400 } : null,
         last ? styles.lastCol : null,
         noBottom ? { borderBottom: 0 } : null,
+        compact
+          ? {
+              fontSize: header ? 6 : 6.5,
+              paddingVertical: 0,
+              paddingHorizontal: 1,
+              lineHeight: 1.05,
+            }
+          : null,
       ]}
     >
       {children == null || children === "" ? " " : children}
@@ -392,6 +403,70 @@ function AggregateD21ResultsTable({ data }) {
   );
 }
 
+function TestSieveResultsTable({ data }) {
+  const widths = ["28%", "32%", "20%", "20%"];
+  const show = (value, unit) => {
+    const text = value == null || value === "" ? "" : String(value);
+    const suffix = unit ? ` ${unit}` : "";
+    return text || suffix ? `${text}${suffix}` : " ";
+  };
+  const points = Array.isArray(data?.points) ? data.points : [];
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>Dimension of unit under calibration</PdfCell>
+        <PdfCell header width={widths[1]}>Measured reading on master (average of 60 reading)</PdfCell>
+        <PdfCell header width={widths[2]}>Error</PdfCell>
+        <PdfCell header last width={widths[3]}>Uncertainty</PdfCell>
+      </View>
+      {points.map((pt, idx) => (
+        <View key={idx} style={styles.tableRow}>
+          <PdfCell width={widths[0]}>{show(pt.standard, pt.unit)}</PdfCell>
+          <PdfCell width={widths[1]}>{show(pt.uuc, pt.unit)}</PdfCell>
+          <PdfCell width={widths[2]}>{show(pt.error, pt.unit)}</PdfCell>
+          <PdfCell last width={widths[3]}>{show(pt.cmc, pt.unit)}</PdfCell>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PistolCaliperHalfTable({ points }) {
+  const widths = ["24%", "32%", "20%", "24%"];
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const rows = Array.isArray(points) ? points : [];
+  return (
+    <View style={[styles.table, { width: "48%" }]}>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>Standard Dimension (mm)</PdfCell>
+        <PdfCell header width={widths[1]}>Measured Reading on UUC (mm)</PdfCell>
+        <PdfCell header width={widths[2]}>Error (mm)</PdfCell>
+        <PdfCell header last width={widths[3]}>Uncertainty</PdfCell>
+      </View>
+      {rows.map((pt, idx) => (
+        <View key={idx} style={styles.tableRow}>
+          <PdfCell width={widths[0]}>{show(pt.standard)}</PdfCell>
+          <PdfCell width={widths[1]}>{show(pt.uuc)}</PdfCell>
+          <PdfCell width={widths[2]}>{show(pt.error)}</PdfCell>
+          <PdfCell last width={widths[3]}>{show(pt.cmc)}</PdfCell>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PistolCaliperResultsTable({ data }) {
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const half = Math.ceil(points.length / 2);
+  const right = points.slice(half);
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <PistolCaliperHalfTable points={points.slice(0, half)} />
+      {right.length > 0 ? <PistolCaliperHalfTable points={right} /> : <View style={{ width: "48%" }} />}
+    </View>
+  );
+}
+
 function FeelerHalfTable({ points }) {
   const widths = ["25%", "25%", "25%", "25%"];
   const show = (value) => (value == null || value === "" ? " " : String(value));
@@ -443,6 +518,30 @@ function RadiusSection({ title, points }) {
   );
 }
 
+function DimensionalD41ResultsTable({ data }) {
+  const widths = ["25%", "30%", "22%", "23%"];
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>Standard Dimension (mm)</PdfCell>
+        <PdfCell header width={widths[1]}>Measured Reading on UUC (mm)</PdfCell>
+        <PdfCell header width={widths[2]}>Error (mm)</PdfCell>
+        <PdfCell header last width={widths[3]}>Uncertainty</PdfCell>
+      </View>
+      {points.map((pt, idx) => (
+        <View key={idx} style={styles.tableRow}>
+          <PdfCell width={widths[0]}>{show(pt.standard)}</PdfCell>
+          <PdfCell width={widths[1]}>{show(pt.uuc)}</PdfCell>
+          <PdfCell width={widths[2]}>{show(pt.error)}</PdfCell>
+          <PdfCell last width={widths[3]}>{show(pt.cmc)}</PdfCell>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function MasterMeasurementResultsTable({ data }) {
   const widths = ["26%", "36%", "18%", "20%"];
   const show = (value) => (value == null || value === "" ? " " : String(value));
@@ -472,6 +571,127 @@ function RadiusGaugeResultsTable({ data }) {
     <View>
       <RadiusSection title="Internal Radius" points={data?.internalPoints} />
       <RadiusSection title="External Radius" points={data?.externalPoints} />
+    </View>
+  );
+}
+
+function PressureGaugeResultsTable({ data }) {
+  const widths = ["8%", "8%", "10%", "10%", "13%", "12%", "10%", "13%", "16%"];
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const unitLabel = data?.unit || points[0]?.unit || "bar";
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header width="16%">UUC Reading{"\n"}Pind</PdfCell>
+        <PdfCell header width="20%">Reading of Master{"\n"}Pstd</PdfCell>
+        <PdfCell header fontFamily="TimesNewRoman" width={widths[4]}>
+          {`Mean value\n\u1E56=(M1+M2)/2`}
+        </PdfCell>
+        <PdfCell header fontFamily="TimesNewRoman" width={widths[5]}>
+          {`Deviation\n\u0394P=\u1E56 - Pind`}
+        </PdfCell>
+        <PdfCell header width={widths[6]}>Error{"\n"}F.S</PdfCell>
+        <PdfCell header width={widths[7]}>Hysteresis{"\n"}h= |M2-M1|</PdfCell>
+        <PdfCell header last width={widths[8]}>
+          ±Expanded uncertainty{"\n"}(k=2) U
+        </PdfCell>
+      </View>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>{unitLabel}</PdfCell>
+        <PdfCell header width={widths[1]}>bar</PdfCell>
+        <PdfCell header width={widths[2]}>↑M1 (bar)</PdfCell>
+        <PdfCell header width={widths[3]}>↓M2 (bar)</PdfCell>
+        <PdfCell header width={widths[4]}>bar</PdfCell>
+        <PdfCell header width={widths[5]}>bar</PdfCell>
+        <PdfCell header width={widths[6]}>%</PdfCell>
+        <PdfCell header width={widths[7]}>bar</PdfCell>
+        <PdfCell header last width={widths[8]}>bar</PdfCell>
+      </View>
+      {points.map((pt, idx) => (
+        <View key={idx} style={styles.tableRow}>
+          <PdfCell width={widths[0]}>{show(pt.nominalUUC)}</PdfCell>
+          <PdfCell width={widths[1]}>{show(pt.pInd)}</PdfCell>
+          <PdfCell width={widths[2]}>{show(pt.m1)}</PdfCell>
+          <PdfCell width={widths[3]}>{show(pt.m2)}</PdfCell>
+          <PdfCell width={widths[4]}>{show(pt.mean)}</PdfCell>
+          <PdfCell width={widths[5]}>{show(pt.deviation)}</PdfCell>
+          <PdfCell width={widths[6]}>{show(pt.fsError)}</PdfCell>
+          <PdfCell width={widths[7]}>{show(pt.hysteresis)}</PdfCell>
+          <PdfCell last width={widths[8]}>{show(pt.cmc)}</PdfCell>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PressureTransmitterResultsTable({ data }) {
+  const widths = ["12%", "19%", "19%", "22%", "13%", "15%"];
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const points = Array.isArray(data?.points) ? data.points : [];
+  const unitLabel = data?.unit || points[0]?.unit || "bar";
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>CAL. POINT</PdfCell>
+        <PdfCell header width={widths[1]}>GAUGE READINGS UUC</PdfCell>
+        <PdfCell header width={widths[2]}>CORRESPONDING VALUE ON UUC</PdfCell>
+        <PdfCell header width={widths[3]}>ACTUAL OBSERVATION VALUE ON UUC</PdfCell>
+        <PdfCell header width={widths[4]}>ERROR</PdfCell>
+        <PdfCell header last width={widths[5]}>Uncertainty</PdfCell>
+      </View>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>{unitLabel}</PdfCell>
+        <PdfCell header width={widths[1]}>{unitLabel}</PdfCell>
+        <PdfCell header width={widths[2]}>mA</PdfCell>
+        <PdfCell header width={widths[3]}>mA</PdfCell>
+        <PdfCell header width={widths[4]}>% fs</PdfCell>
+        <PdfCell header last width={widths[5]}>mA</PdfCell>
+      </View>
+      {points.map((pt, idx) => (
+        <View key={idx} style={styles.tableRow}>
+          <PdfCell width={widths[0]}>{show(pt.calPoint)}</PdfCell>
+          <PdfCell width={widths[1]}>{show(pt.uucReading)}</PdfCell>
+          <PdfCell width={widths[2]}>{show(pt.idealMA)}</PdfCell>
+          <PdfCell width={widths[3]}>{show(pt.actMA)}</PdfCell>
+          <PdfCell width={widths[4]}>{show(pt.error)}</PdfCell>
+          <PdfCell last width={widths[5]}>{show(pt.cmc)}</PdfCell>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function DepthMicrometerResultsTable({ data }) {
+  const widths = ["25%", "25%", "25%", "25%"];
+  const show = (value) => (value == null || value === "" ? " " : String(value));
+  const micPoints = Array.isArray(data?.micPoints) ? data.micPoints : [];
+  const extPoints = Array.isArray(data?.extPoints) ? data.extPoints : [];
+  const dataRow = (pt, key) => (
+    <View key={key} style={styles.tableRow}>
+      <PdfCell width={widths[0]}>{show(pt.standard)}</PdfCell>
+      <PdfCell width={widths[1]}>{show(pt.uuc)}</PdfCell>
+      <PdfCell width={widths[2]}>{show(pt.error)}</PdfCell>
+      <PdfCell last width={widths[3]}>{show(pt.cmc)}</PdfCell>
+    </View>
+  );
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>Standard Dimension (mm)</PdfCell>
+        <PdfCell header width={widths[1]}>Measured Dimension on UUC (mm)</PdfCell>
+        <PdfCell header width={widths[2]}>Error (mm)</PdfCell>
+        <PdfCell header last width={widths[3]}>Uncertainty</PdfCell>
+      </View>
+      {micPoints.map((pt, idx) => dataRow(pt, `mic-${idx}`))}
+      {extPoints.length > 0 ? (
+        <>
+          <View style={styles.tableRow}>
+            <PdfCell header last width="100%">Extension Rod</PdfCell>
+          </View>
+          {extPoints.map((pt, idx) => dataRow(pt, `ext-${idx}`))}
+        </>
+      ) : null}
     </View>
   );
 }
@@ -624,20 +844,22 @@ function D25ResultsTable({ rows }) {
 
 function TapeResultsTable({ rows }) {
   const show = (value) => (value == null || value === "" ? " " : String(value));
-  const widths = ["34%", "33%", "33%"];
+  const widths = ["25%", "25%", "25%", "25%"];
   return (
-    <View>
+    <View style={{ marginBottom: 0 }}>
       <View style={styles.table}>
         <View style={styles.tableRow}>
           <PdfCell header width={widths[0]}>Standard Reading (mm)</PdfCell>
           <PdfCell header width={widths[1]}>Measured reading on UUC (mm)</PdfCell>
-          <PdfCell header last width={widths[2]}>Error (mm)</PdfCell>
+          <PdfCell header width={widths[2]}>Error (mm)</PdfCell>
+          <PdfCell header last width={widths[3]}>Uncertainty</PdfCell>
         </View>
         {rows.map((pt, idx) => (
-          <View key={idx} style={styles.tableRow}>
+          <View key={`tape-row-${idx}`} style={styles.tableRow} wrap={false}>
             <PdfCell width={widths[0]}>{show(pt.standard)}</PdfCell>
             <PdfCell width={widths[1]}>{show(pt.uuc)}</PdfCell>
-            <PdfCell last width={widths[2]}>{show(pt.error)}</PdfCell>
+            <PdfCell width={widths[2]}>{show(pt.error)}</PdfCell>
+            <PdfCell last width={widths[3]}>{show(pt.cmc)}</PdfCell>
           </View>
         ))}
       </View>
@@ -846,7 +1068,95 @@ function R06ResultsTable({ unit, cmc, rows }) {
   );
 }
 
+function MultimeterResultsTable({ data }) {
+  const widths = ["22%", "20%", "20%", "18%", "20%"];
+  const titles = [
+    "Cal. Point/Range",
+    "Std. Reading",
+    "UUC Reading",
+    "Deviation",
+    "Expanded Uncertainty",
+  ];
+  const grouped = data.groupedData || {};
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        {titles.map((title, i) => (
+          <PdfCell
+            key={title}
+            header
+            width={widths[i]}
+            last={i === titles.length - 1}
+          >
+            {title}
+          </PdfCell>
+        ))}
+      </View>
+      {Object.entries(grouped).map(([parameter, ranges]) => (
+        <View key={parameter}>
+          <View style={styles.tableRow}>
+            <Text
+              style={[
+                styles.th,
+                styles.lastCol,
+                {
+                  width: "100%",
+                  textAlign: "left",
+                  fontFamily: "TimesNewRoman",
+                  fontWeight: 700,
+                },
+              ]}
+            >
+              {parameter}
+            </Text>
+          </View>
+          {(ranges || []).map((rangeData, rangeIdx) => (
+            <View key={`${parameter}-${rangeIdx}`}>
+              <View style={styles.tableRow}>
+                {[0, 1, 2, 3].map((col) => (
+                  <PdfCell
+                    key={col}
+                    header
+                    fontFamily="TimesNewRoman"
+                    width={widths[col]}
+                  >
+                    {rangeData.unit}
+                  </PdfCell>
+                ))}
+                <PdfCell header fontFamily="TimesNewRoman" last width={widths[4]}>
+                  %
+                </PdfCell>
+              </View>
+              {(rangeData.points || []).map((pt, ptIdx) => {
+                const centerIdx = Math.floor((rangeData.points || []).length / 2);
+                return (
+                <View key={ptIdx} style={styles.tableRow}>
+                  <PdfCell width={widths[0]}>
+                    {ptIdx === centerIdx ? (
+                      <Text style={{ fontFamily: "Times-Bold" }}>{String(rangeData.rangeMax)}</Text>
+                    ) : (
+                      " "
+                    )}
+                  </PdfCell>
+                  <PdfCell width={widths[1]}>{cellText(pt.masterReading)}</PdfCell>
+                  <PdfCell width={widths[2]}>{cellText(pt.uucReading)}</PdfCell>
+                  <PdfCell width={widths[3]}>{cellText(pt.deviation)}</PdfCell>
+                  <PdfCell last width={widths[4]}>{cellText(pt.cmc)}</PdfCell>
+                </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function ElectroResultsTable({ data, cmcValue, headers }) {
+  if (isMultimeterReadings(data)) {
+    return <MultimeterResultsTable data={data} />;
+  }
   const widths = ["22%", "20%", "20%", "18%", "20%"];
   const groups = electroDisplayGroups(data);
   const titles = headers || [
@@ -1258,11 +1568,101 @@ function R12ResultsTable({ data, cmcValue }) {
   );
 }
 
+function LowResistanceResultsTable({ data }) {
+  const grouped = data?.groupedData && typeof data.groupedData === "object" ? data.groupedData : {};
+  const safeText = (text) => String(text ?? "");
+  const textStyle = (bold) => ({
+    fontFamily: "TimesNewRoman",
+    fontWeight: bold ? 700 : 400,
+    fontSize: 8,
+    textAlign: "center",
+  });
+  const cellBox = (width, { last = false, bottom = true } = {}) => ({
+    width,
+    borderRightWidth: last ? 0 : 0.5,
+    borderRightColor: "#000",
+    borderRightStyle: "solid",
+    borderBottomWidth: bottom ? 0.5 : 0,
+    borderBottomColor: "#000",
+    borderBottomStyle: "solid",
+    padding: 2,
+    justifyContent: "center",
+  });
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header last width="100%">Parameter : DC Resistance (4 Wire)</PdfCell>
+      </View>
+      <View style={styles.tableRow}>
+        {["Range", "Std. Reading", "UUC Reading", "Error", "Expanded Uncertainty"].map((label, index) => (
+          <PdfCell key={label} header width={["18%", "22%", "22%", "18%", "20%"][index]} last={index === 4}>
+            {label}
+          </PdfCell>
+        ))}
+      </View>
+      {Object.entries(grouped).map(([param, ranges]) =>
+        (Array.isArray(ranges) ? ranges : []).map((rangeObj, rangeIndex) => {
+          const flatRows = [];
+          Object.entries(rangeObj.subGroups || {}).forEach(([stdUnit, points]) => {
+            flatRows.push({ isHeader: true, stdUnit, rangeUnit: rangeObj.rangeUnit });
+            (Array.isArray(points) ? points : []).forEach((pt) => {
+              flatRows.push({ isHeader: false, ...pt });
+            });
+          });
+          const middleIdx = Math.floor(flatRows.length / 2);
+          return (
+            <React.Fragment key={`${param}-${rangeIndex}`}>
+              {flatRows.map((rowItem, idx) => {
+                const isLastRow = idx === flatRows.length - 1;
+                return (
+                  <View key={`${rangeIndex}-${idx}`} style={[styles.tableRow, { borderBottomWidth: 0 }]} wrap={false}>
+                    <View style={cellBox("18%", { bottom: isLastRow })}>
+                      <Text style={textStyle(true)}>
+                        {idx === middleIdx ? safeText(rangeObj.rangeLabel) : " "}
+                      </Text>
+                    </View>
+                    {rowItem.isHeader ? (
+                      <>
+                        <View style={cellBox("22%")}><Text style={textStyle(true)}>{safeText(rowItem.stdUnit)}</Text></View>
+                        <View style={cellBox("22%")}><Text style={textStyle(true)}>{safeText(rowItem.rangeUnit)}</Text></View>
+                        <View style={cellBox("18%")}><Text style={textStyle(true)}>{safeText(rowItem.stdUnit)}</Text></View>
+                        <View style={cellBox("20%", { last: true })}><Text style={textStyle(true)}>%</Text></View>
+                      </>
+                    ) : (
+                      <>
+                        <View style={cellBox("22%")}><Text style={textStyle(false)}>{cellText(rowItem.stdReading)}</Text></View>
+                        <View style={cellBox("22%")}><Text style={textStyle(false)}>{cellText(rowItem.uucReading)}</Text></View>
+                        <View style={cellBox("18%")}><Text style={textStyle(false)}>{cellText(rowItem.error)}</Text></View>
+                        <View style={cellBox("20%", { last: true })}><Text style={textStyle(false)}>{cellText(rowItem.cmc)}</Text></View>
+                      </>
+                    )}
+                  </View>
+                );
+              })}
+            </React.Fragment>
+          );
+        }),
+      )}
+    </View>
+  );
+}
+
 function R15ResultsTable({ data, cmcValue }) {
-  const widths = ["16.6%", "16.6%", "16.6%", "17%", "16.6%", "17.2%"];
   const payload = r15ReadingOf(data);
   const points = Array.isArray(payload.points) ? payload.points : [];
-  const headerCell = (width, last, line1, line2) => (
+  const unit = String(payload.unit || "sec").toLowerCase();
+  const showOriginal = unit.includes("min") || unit.includes("hr");
+  const originalLabel = unit.includes("hr") ? "Hrs" : "Min";
+  const headers = [
+    ...(showOriginal ? [["Calibration Points in", originalLabel]] : []),
+    ["Calibration Points In", "Sec"],
+    ["Measured on Ref. Standard", "Sec"],
+    ["Measured on UUC (Unit under calibration)", "Sec"],
+    ["Error", "Sec"],
+    ["±Expanded Uncertainty", "Sec"],
+  ];
+  const width = `${100 / headers.length}%`;
+  const headerCell = (last, line1, line2) => (
     <View
       style={{
         width,
@@ -1273,63 +1673,50 @@ function R15ResultsTable({ data, cmcValue }) {
         padding: 2,
       }}
     >
-      <Text
-        style={{
-          fontFamily: "Times-Bold",
-          fontSize: 6.5,
-          textAlign: "center",
-        }}
-      >
+      <Text style={{ fontFamily: "Times-Bold", fontSize: 6.5, textAlign: "center" }}>
         {line1}
       </Text>
-      <Text
-        style={{
-          fontFamily: "Times-Bold",
-          fontSize: 6.5,
-          textAlign: "center",
-        }}
-      >
+      <Text style={{ fontFamily: "Times-Bold", fontSize: 6.5, textAlign: "center" }}>
         {line2}
       </Text>
     </View>
   );
+  const cellsFor = (pt) => {
+    const seconds = pt.setpointSec ?? pt.uucSec;
+    const master = pt.masterReading ?? pt.refSec;
+    const uuc = pt.uucReading ?? pt.uucSec;
+    const original = pt.originalSetpoint ?? pt.min;
+    return [
+      ...(showOriginal ? [original] : []),
+      seconds,
+      master,
+      uuc,
+      pt.error,
+      pt.cmc ?? cmcValue ?? "4.28",
+    ];
+  };
   return (
     <View style={styles.table}>
       <View style={styles.tableRow}>
-        {headerCell(widths[0], false, "Calibration Points in", "Min")}
-        {headerCell(widths[1], false, "Calibration Points In", "Sec")}
-        {headerCell(widths[2], false, "Measured on Ref. Standard", "Sec")}
-        {headerCell(
-          widths[3],
-          false,
-          "Measured on UUC (Unit under calibration)",
-          "Sec",
+        {headers.map(([line1, line2], index) =>
+          headerCell(index === headers.length - 1, line1, line2),
         )}
-        {headerCell(widths[4], false, "Error", "Sec")}
-        {headerCell(widths[5], true, "±Expanded Uncertainty", "Sec")}
       </View>
       {points.map((pt, idx) => {
+        const values = cellsFor(pt);
         const isLast = idx === points.length - 1;
         return (
           <View key={idx} style={styles.tableRow}>
-            <PdfCell width={widths[0]} noBottom={isLast}>
-              {cellText(pt.min)}
-            </PdfCell>
-            <PdfCell width={widths[1]} noBottom={isLast}>
-              {cellText(pt.uucSec)}
-            </PdfCell>
-            <PdfCell width={widths[2]} noBottom={isLast}>
-              {cellText(pt.refSec)}
-            </PdfCell>
-            <PdfCell width={widths[3]} noBottom={isLast}>
-              {cellText(pt.uucSec)}
-            </PdfCell>
-            <PdfCell width={widths[4]} noBottom={isLast}>
-              {cellText(pt.error)}
-            </PdfCell>
-            <PdfCell last width={widths[5]} noBottom={isLast}>
-              {cellText(pt.cmc ?? cmcValue ?? 4.28)}
-            </PdfCell>
+            {values.map((value, col) => (
+              <PdfCell
+                key={col}
+                width={width}
+                last={col === values.length - 1}
+                noBottom={isLast}
+              >
+                {cellText(value)}
+              </PdfCell>
+            ))}
           </View>
         );
       })}
@@ -1537,7 +1924,7 @@ function R09ChannelTable({ title, unit, rows, cmc }) {
             </PdfCell>
             <PdfCell width={widths[3]}>{cellText(row.error)}</PdfCell>
             <PdfCell last width={widths[4]}>
-              {cellText(cmc)}
+              {cellText(row.cmc || cmc)}
             </PdfCell>
           </View>
         ))}
@@ -1564,6 +1951,44 @@ function R09ResultsTable({ data, cmcValue }) {
           cmc={r09CmcForChannel(cmcValue, "temp")}
         />
       </View>
+    </View>
+  );
+}
+
+function TemperatureT02ResultsTable({ data }) {
+  const widths = ["18%", "24%", "24%", "16%", "18%"];
+  const points = Array.isArray(data?.points) ? data.points : [];
+  return (
+    <View style={styles.table}>
+      <View style={styles.tableRow}>
+        <PdfCell header width={widths[0]}>Calibration Points In</PdfCell>
+        <PdfCell header width={widths[1]}>Measured Temp. on Ref. Standard</PdfCell>
+        <PdfCell header width={widths[2]}>Measured Temp. on UUC (Unit under calibration)</PdfCell>
+        <PdfCell header width={widths[3]}>Error</PdfCell>
+        <PdfCell header last width={widths[4]}>±Expanded Uncertainty</PdfCell>
+      </View>
+      <View style={styles.tableRow}>
+        {["°C", "°C", "°C", "°C", "°C"].map((unit, index) => (
+          <PdfCell
+            key={unit + index}
+            header
+            fontFamily="TimesNewRoman"
+            width={widths[index]}
+            last={index === widths.length - 1}
+          >
+            {unit}
+          </PdfCell>
+        ))}
+      </View>
+      {points.map((point, index) => (
+        <View key={index} style={styles.tableRow}>
+          <PdfCell width={widths[0]}>{cellText(point.setpoint)}</PdfCell>
+          <PdfCell width={widths[1]}>{cellText(point.masterReading)}</PdfCell>
+          <PdfCell width={widths[2]}>{cellText(point.uucReading)}</PdfCell>
+          <PdfCell width={widths[3]}>{cellText(point.error)}</PdfCell>
+          <PdfCell last width={widths[4]}>{cellText(point.cmc)}</PdfCell>
+        </View>
+      ))}
     </View>
   );
 }
@@ -1674,7 +2099,7 @@ function DefaultResultsTable({ cols, calibrationData, unitCells }) {
   );
 }
 
-export default function CalibrationResultsPdf({ cert, profile }) {
+function CalibrationResultsBody({ cert, profile }) {
   const uucData = cert.uucData || cert.equipment?.uuc || {};
   const layoutRaw = resultLayout(
     cert.template ||
@@ -1794,6 +2219,21 @@ export default function CalibrationResultsPdf({ cert, profile }) {
     : isD21Readings(cert.readings)
       ? cert.readings
       : null;
+  const p01Data = isGaugeP01Readings(cert.calibrationData)
+    ? cert.calibrationData
+    : isGaugeP01Readings(cert.readings)
+      ? cert.readings
+      : null;
+  const transmitterData = isTransmitterReadings(cert.calibrationData)
+    ? cert.calibrationData
+    : isTransmitterReadings(cert.readings)
+      ? cert.readings
+      : null;
+  const d12Data = isD12Readings(cert.calibrationData)
+    ? cert.calibrationData
+    : isD12Readings(cert.readings)
+      ? cert.readings
+      : null;
   const d22Data = isD22Readings(cert.calibrationData)
     ? cert.calibrationData
     : isD22Readings(cert.readings)
@@ -1802,6 +2242,21 @@ export default function CalibrationResultsPdf({ cert, profile }) {
   const d19Data = isD19Readings(cert.calibrationData)
     ? cert.calibrationData
     : isD19Readings(cert.readings)
+      ? cert.readings
+      : null;
+  const d37Data = isD37Readings(cert.calibrationData)
+    ? cert.calibrationData
+    : isD37Readings(cert.readings)
+      ? cert.readings
+      : null;
+  const d27Data = isD27Readings(cert.calibrationData)
+    ? cert.calibrationData
+    : isD27Readings(cert.readings)
+      ? cert.readings
+      : null;
+  const d41Data = isD41Readings(cert.calibrationData)
+    ? cert.calibrationData
+    : isD41Readings(cert.readings)
       ? cert.readings
       : null;
   const d32Data = isD32Readings(cert.calibrationData)
@@ -1814,6 +2269,29 @@ export default function CalibrationResultsPdf({ cert, profile }) {
     : isD31Readings(cert.readings)
       ? cert.readings
       : null;
+  const thermalData = isThermalT02Readings(cert.calibrationData)
+    ? cert.calibrationData
+    : isThermalT02Readings(cert.readings)
+      ? cert.readings
+      : null;
+  if (thermalData) {
+    return <TemperatureT02ResultsTable data={thermalData} />;
+  }
+  if (transmitterData) {
+    return <PressureTransmitterResultsTable data={transmitterData} />;
+  }
+  if (p01Data) {
+    return <PressureGaugeResultsTable data={p01Data} />;
+  }
+  if (d37Data) {
+    return <TestSieveResultsTable data={d37Data} />;
+  }
+  if (d27Data) {
+    return <PistolCaliperResultsTable data={d27Data} />;
+  }
+  if (d41Data) {
+    return <DimensionalD41ResultsTable data={d41Data} />;
+  }
   if (d32Data) {
     return <MasterMeasurementResultsTable data={d32Data} />;
   }
@@ -1822,6 +2300,9 @@ export default function CalibrationResultsPdf({ cert, profile }) {
   }
   if (d19Data) {
     return <FeelerGaugeResultsTable data={d19Data} />;
+  }
+  if (d12Data) {
+    return <DepthMicrometerResultsTable data={d12Data} />;
   }
   if (d22Data) {
     return <TubularMicrometerResultsTable data={d22Data} />;
@@ -1859,7 +2340,7 @@ export default function CalibrationResultsPdf({ cert, profile }) {
       ? tachometerDisplayRows(tachometerData)
     : layout === "R-09"
       ? cert.calibrationData
-      : layout === "R-11" || layout === "E01" || layout === "E02"
+      : layout === "R-11" || layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06" || layout === "E07" || layout === "E08"
         ? electroData
         : layout === "R-12"
           ? r12Data
@@ -1988,7 +2469,10 @@ export default function CalibrationResultsPdf({ cert, profile }) {
       />
     );
   }
-  if (layout === "E01" || layout === "E02") {
+  if (layout === "E07" || layout === "E08" || isLowResistanceReadings(rows)) {
+    return <LowResistanceResultsTable data={rows || {}} />;
+  }
+  if (layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06") {
     return (
       <ElectroResultsTable
         data={rows || []}
@@ -2030,5 +2514,13 @@ export default function CalibrationResultsPdf({ cert, profile }) {
       calibrationData={rows}
       unitCells={unitCells}
     />
+  );
+}
+
+export default function CalibrationResultsPdf({ cert, profile, compact }) {
+  return (
+    <CompactTableContext.Provider value={Boolean(compact)}>
+      <CalibrationResultsBody cert={cert} profile={profile} />
+    </CompactTableContext.Provider>
   );
 }

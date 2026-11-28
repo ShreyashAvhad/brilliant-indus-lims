@@ -10,8 +10,9 @@ const BASE_NOTES = [
   "6. Calibration certificate issued is meant for scientific and industrial purpose only. However if used for commercial trading, additional recognition/approval shall be complied as required by Dept. of Legal metrology, Regulatory bodies etc.",
 ];
 
-export default function CertificateFooter({ conversionNote }) {
-  const notes = conversionNote ? [...BASE_NOTES, conversionNote] : BASE_NOTES;
+export default function CertificateFooter({ conversionNote, its90 = false }) {
+  const notes = conversionNote ? [...BASE_NOTES, conversionNote] : [...BASE_NOTES];
+  if (its90) notes.push(`${notes.length + 1}. Temperature Scale: ITS-90.`);
 
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>

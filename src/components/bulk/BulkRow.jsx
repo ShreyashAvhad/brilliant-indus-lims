@@ -10,11 +10,6 @@ import {
   Tooltip,
   Typography,
   Stack,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogContentText,
-  DialogActions,
   Button,
 } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
@@ -24,15 +19,17 @@ import { ACCURACY_OPTIONS } from "../../utils/accuracyOptions";
 import { mappedMasters } from "../../utils/mappedMasters";
 import {
   POINT_COUNT_OPTIONS,
-  RANGE_LIMIT_MESSAGE,
   authorizedLimits,
-  isRangeInputOutsideAuthorized,
   isThermoHygrometerRow,
-  isElectroTechnicalRow,
   ELECTRO_RANGE_FIELDS,
   eTechBaseConfig,
   eTechUnitsForParameter,
   electroTemplateCode,
+  electroInstrumentKind,
+  dedicatedElectroParameter,
+  dedicatedElectroDescription,
+  LOW_OHM_PARAMETER,
+  LOW_OHM_UNITS,
   preserveManualElectroCustomPoints,
   isR12Row,
   isR14Row,
@@ -49,6 +46,8 @@ import {
   isD19Row,
   isD31Row,
   isD20Row,
+  isD37Row,
+  sieveUnitOf,
 } from "../../utils/readings";
 import { resultLayout } from "../../utils/resultTable";
 import {
@@ -87,54 +86,177 @@ const electroSelectSx = {
   padding: "0 2px",
 };
 
-function ElectroCustomPointPanel({ customPoints, onAdd }) {
-  const [tempParam, setTempParam] = useState("DC VOLTAGE");
-  const units = eTechUnitsForParameter(tempParam);
-  const [tempUnit, setTempUnit] = useState("mV");
+const COL = {
+  sr: 0,
+  description: 1,
+  uucId: 2,
+  make: 3,
+  location: 4,
+  range: 5,
+  lc: 40,
+  lcExtra: 41,
+  accuracy: 42,
+  points: 43,
+  idNo: 44,
+  calDate: 45,
+  dueDate: 46,
+  resultUnit: 47,
+  copyFrom: 48,
+};
+
+function gridData(rowIndex, colIndex) {
+  return {
+    "data-bulk-grid": "1",
+    "data-row": rowIndex,
+    "data-col": colIndex,
+  };
+}
+
+function focusGridCell(element) {
+  if (!element || element.disabled || element.getAttribute("aria-disabled") === "true") {
+    return false;
+  }
+  element.focus();
+  if (typeof element.select === "function") element.select();
+  return true;
+}
+
+function handleGridKeyDown(event) {
+  const cell = event.target?.closest?.("[data-bulk-grid='1']");
+  if (!cell) return;
+  const rowIndex = Number(cell.getAttribute("data-row"));
+  const colIndex = Number(cell.getAttribute("data-col"));
+  if (!Number.isInteger(rowIndex) || !Number.isInteger(colIndex)) return;
+
+  if (event.key === "Enter" && event.shiftKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    document.getElementById("bulk-submit-btn")?.click();
+    return;
+  }
+
+  if (!event.shiftKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  const find = (row, col) =>
+    document.querySelector(`[data-bulk-grid="1"][data-row="${row}"][data-col="${col}"]`);
+
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    const nextRow = event.key === "ArrowUp" ? rowIndex - 1 : rowIndex + 1;
+    if (nextRow < 0) return;
+    focusGridCell(find(nextRow, colIndex));
+    return;
+  }
+
+  const step = event.key === "ArrowLeft" ? -1 : 1;
+  for (let col = colIndex + step; col >= 0 && col <= 60; col += step) {
+    if (focusGridCell(find(rowIndex, col))) return;
+  }
+}
+
+function ElectroCustomPointPanel({ customPoints, onAdd, onRemove, rowIndex, row, patchRow }) {
+  const kind = electroInstrumentKind(row || {});
+  const lockedParam = dedicatedElectroParameter(row || {});
+  const showParameter = !lockedParam;
+  const parameters = kind === "low-resistance"
+    ? [LOW_OHM_PARAMETER]
+    : eTechBaseConfig
+      .map((group) => group.parameter)
+      .filter((parameter) => {
+        if (kind === "voltmeter") return parameter.includes("VOLTAGE");
+        if (kind === "ammeter") return parameter.includes("CURRENT");
+        return true;
+      });
+  const [tempParam, setTempParam] = useState(lockedParam || parameters[0] || "DC VOLTAGE");
+  const unitsFor = (parameter) => {
+    if (kind === "low-resistance") return LOW_OHM_UNITS;
+    if (kind === "voltmeter") return ["mV", "V", "kV"];
+    if (kind === "ammeter") return ["mA", "A"];
+    return eTechUnitsForParameter(parameter).filter((unit) => {
+      if (!String(parameter).includes("RESISTANCE")) return true;
+      return unit === "\u03A9" || unit === "k\u03A9" || unit === "M\u03A9";
+    });
+  };
+  const units = unitsFor(lockedParam || tempParam);
+  const [tempUnit, setTempUnit] = useState(units[0] || "mV");
   const [tempValue, setTempValue] = useState("");
+  const [tempLc, setTempLc] = useState("");
+  const unitCol = showParameter ? COL.range + 1 : COL.range;
+  const valueCol = showParameter ? COL.range + 2 : COL.range + 1;
+  const lcCol = showParameter ? COL.range + 3 : COL.range + 2;
+
+  useEffect(() => {
+    if (lockedParam && tempParam !== lockedParam) setTempParam(lockedParam);
+    else if (!lockedParam && parameters.length && !parameters.includes(tempParam)) {
+      setTempParam(parameters[0]);
+    }
+    const nextUnits = unitsFor(lockedParam || tempParam);
+    if (nextUnits.length && !nextUnits.includes(tempUnit)) setTempUnit(nextUnits[0]);
+  }, [kind, lockedParam]);
 
   const handleParamChange = (nextParam) => {
     setTempParam(nextParam);
-    const nextUnits = eTechUnitsForParameter(nextParam);
+    const nextUnits = unitsFor(nextParam);
     if (!nextUnits.includes(tempUnit)) setTempUnit(nextUnits[0] || "mV");
   };
 
+  const isLowOhm = kind === "low-resistance";
   const handleAddCustomPoint = () => {
-    if (String(tempValue).trim() === "" || !Number.isFinite(Number(tempValue))) {
+    if (
+      String(tempValue).trim() === "" ||
+      !Number.isFinite(Number(tempValue)) ||
+      (!isLowOhm && String(tempLc).trim() === "")
+    ) {
       return;
     }
+    const assignedParam = lockedParam || tempParam;
     const newPoint = {
-      parameter: tempParam,
+      parameter: assignedParam,
       unit: tempUnit,
       value: Number(tempValue),
+      valueText: String(tempValue).trim(),
+      lc: isLowOhm ? "" : String(tempLc).trim(),
     };
+    const dedicatedDesc = dedicatedElectroDescription(row || {});
+    if (patchRow && row?.key != null && dedicatedDesc) {
+      patchRow(row.key, { descriptionOfUUC: dedicatedDesc });
+    }
     onAdd?.(newPoint);
     setTempValue("");
+    setTempLc("");
   };
 
   return (
     <Stack spacing={0.4} className="add-custom-point-container">
       <Typography variant="caption" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
-        Add Custom Point
+        Add Range
       </Typography>
       <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+        {showParameter && (
         <select
           aria-label="Custom point parameter"
           value={tempParam}
           onChange={(e) => handleParamChange(e.target.value)}
-          style={{ ...electroSelectSx, maxWidth: 150, height: 22 }}
+          style={{ ...electroSelectSx, maxWidth: kind === "low-resistance" ? 210 : 150, height: 22 }}
+          {...gridData(rowIndex, COL.range)}
         >
-          {eTechBaseConfig.map((group) => (
-            <option key={group.parameter} value={group.parameter}>
-              {group.parameter}
+          {parameters.map((parameter) => (
+            <option key={parameter} value={parameter}>
+              {parameter}
             </option>
           ))}
         </select>
+        )}
         <select
           aria-label="Custom point unit"
           value={tempUnit}
           onChange={(e) => setTempUnit(e.target.value)}
           style={electroSelectSx}
+          {...gridData(rowIndex, unitCol)}
         >
           {units.map((option) => (
             <option key={option} value={option}>
@@ -144,13 +266,14 @@ function ElectroCustomPointPanel({ customPoints, onAdd }) {
         </select>
         <input
           type="number"
-          aria-label="Custom point value"
-          placeholder="Value"
+          aria-label="Maximum range"
+          placeholder="Max Range"
           value={tempValue}
           onChange={(e) => setTempValue(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleAddCustomPoint()}
+          onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleAddCustomPoint()}
+          {...gridData(rowIndex, valueCol)}
           style={{
-            width: 64,
+            width: 72,
             height: 22,
             fontSize: 11,
             border: "1px solid #c5c5c5",
@@ -158,6 +281,25 @@ function ElectroCustomPointPanel({ customPoints, onAdd }) {
             padding: "0 4px",
           }}
         />
+        {isLowOhm ? null : (
+          <input
+            type="number"
+            aria-label="Range least count"
+            placeholder="LC (e.g. 0.01)"
+            value={tempLc}
+            onChange={(e) => setTempLc(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleAddCustomPoint()}
+            {...gridData(rowIndex, lcCol)}
+            style={{
+              width: 96,
+              height: 22,
+              fontSize: 11,
+              border: "1px solid #c5c5c5",
+              borderRadius: 2,
+              padding: "0 4px",
+            }}
+          />
+        )}
         <button
           type="button"
           onClick={handleAddCustomPoint}
@@ -172,36 +314,66 @@ function ElectroCustomPointPanel({ customPoints, onAdd }) {
         </button>
       </div>
       {(Array.isArray(customPoints) && customPoints.length > 0) && (
-        <div
-          className="mt-2 flex flex-col gap-1 max-h-32 overflow-y-auto"
+        <ul
+          className="mt-2 max-h-32 overflow-y-auto border border-gray-300 rounded p-1"
           style={{
             marginTop: 8,
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
             maxHeight: 128,
             overflowY: "auto",
+            border: "1px solid #d1d5db",
+            borderRadius: 4,
+            padding: "2px 6px",
+            listStyle: "none",
           }}
         >
           {customPoints.map((pt, idx) => (
-            <div
+            <li
               key={`${pt.parameter}-${pt.unit}-${pt.value}-${idx}`}
-              className="text-xs text-gray-500"
-              style={{ fontSize: 11, color: "#6b7280", lineHeight: 1.3 }}
+              className="text-xs text-gray-700 flex justify-between items-center py-1 border-b last:border-0"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                fontSize: 11,
+                color: "#374151",
+                padding: "3px 0",
+                borderBottom: idx === customPoints.length - 1 ? "none" : "1px solid #e5e7eb",
+              }}
             >
-              {pt.value} {pt.unit} ({pt.parameter})
-            </div>
+              <span>
+                {`${pt.valueText || pt.value} ${pt.unit} (${pt.parameter})`}
+                {isLowOhm ? "" : ` | LC: ${pt.lc || "0.001"}`}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${pt.value} ${pt.unit}`}
+                className="text-red-500 hover:text-red-700 ml-2 font-bold px-1"
+                onClick={() => onRemove?.(idx)}
+                style={{
+                  color: "#ef4444",
+                  fontWeight: 700,
+                  marginLeft: 8,
+                  padding: "0 4px",
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Stack>
   );
 }
 
-function ElectroRangeStack({ row, patchRow, side, onBlur }) {
+function ElectroRangeStack({ row, patchRow, side, onBlur, rowIndex }) {
+  const base = side === "min" ? COL.range : COL.range + ELECTRO_RANGE_FIELDS.length * 2;
   return (
     <Stack spacing={0.15}>
-      {ELECTRO_RANGE_FIELDS.map((field) => {
+      {ELECTRO_RANGE_FIELDS.map((field, fieldIndex) => {
         const key = side === "min" ? field.minKey : field.maxKey;
         const unitKey = side === "min" ? field.minUnitKey : field.maxUnitKey;
         const placeholder = side === "min" ? field.minPlaceholder : field.maxPlaceholder;
@@ -220,7 +392,10 @@ function ElectroRangeStack({ row, patchRow, side, onBlur }) {
               onBlur={onBlur}
               size="small"
               sx={{ ...electroInputSx, flex: 1, minWidth: 0 }}
-              inputProps={{ "aria-label": placeholder }}
+              slotProps={{ htmlInput: {
+                "aria-label": placeholder,
+                ...gridData(rowIndex, base + fieldIndex * 2),
+              } }}
             />
             <select
               aria-label={`${field.label} ${side} unit`}
@@ -229,6 +404,7 @@ function ElectroRangeStack({ row, patchRow, side, onBlur }) {
                 patchRow(row.key, { [unitKey]: e.target.value })
               }
               style={electroSelectSx}
+              {...gridData(rowIndex, base + fieldIndex * 2 + 1)}
             >
               {field.units.map((option) => (
                 <option key={option} value={option}>
@@ -277,138 +453,43 @@ export default function BulkRow({
   row,
   patchRow,
   addElectroCustomPoint,
+  removeElectroCustomPoint,
   onInstrumentBlur,
   onRangeBlur,
   onReadingInputsBlur,
   onCopyRow,
   onCopyAbove,
   onDeleteRow,
+  onLocationChange,
+  onRowFocus,
   suggestedCopyRow,
+  hasWarning = false,
 }) {
   const set = (field) => (e) => patchRow(row.key, { [field]: e.target.value });
   const cmcLabel = [row.cmc || row.cmc_min, row.cmc_unit].filter(Boolean).join(" ");
-  const warnedSigRef = useRef("");
   const feelerInputRefs = useRef([]);
   const feelerFocusIndex = useRef(null);
-  const [rangeWarning, setRangeWarning] = useState(null);
   useEffect(() => {
-    const index = feelerFocusIndex.current;
-    if (index == null) return;
+    const focusIndex = feelerFocusIndex.current;
+    if (focusIndex == null) return;
     feelerFocusIndex.current = null;
-    feelerInputRefs.current[index]?.focus();
+    feelerInputRefs.current[focusIndex]?.focus();
   }, [row.feeler_points, row.radius_points]);
-  const limits = limitsForRow(row);
-  const bounds = authorizedLimits(limits);
-
-  const readD20Number = (value) => {
-    if (value == null || String(value).trim() === "") return null;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  const checkD20Ranges = ({
-    rangeMin = row.rangeMin ?? row.range_min,
-    rangeMax = row.rangeMax ?? row.range_max,
-    rangeMinLen = row.range_min_len,
-    rangeMaxLen = row.range_max_len,
-  } = {}) => {
-    const angleMin = readD20Number(rangeMin);
-    const angleMax = readD20Number(rangeMax);
-    const lenMin = readD20Number(rangeMinLen);
-    const lenMax = readD20Number(rangeMaxLen);
-    const angleMinBad = angleMin != null && angleMin < 0;
-    const angleMaxBad = angleMax != null && angleMax > 60;
-    const lenMinBad = lenMin != null && lenMin < 3.2;
-    const lenMaxBad = lenMax != null && lenMax > 25.4;
-    if (!angleMinBad && !angleMaxBad && !lenMinBad && !lenMaxBad) return;
-    const sig = `d20|${row.key}|${angleMin}|${angleMax}|${lenMin}|${lenMax}`;
-    if (warnedSigRef.current === sig) return;
-    warnedSigRef.current = sig;
-    setRangeWarning({
-      message: "Authorized range for this UUC: Angle (0 - 60) & Length (3.2 - 25.4)",
-      minBad: angleMinBad,
-      maxBad: angleMaxBad,
-      lenMinBad,
-      lenMaxBad,
-    });
-  };
-
-  const checkRangeValues = (rangeMin, rangeMax, whileTyping = false) => {
-    if (row.is_test_row) return;
-    if (isD20Row(row)) {
-      checkD20Ranges({ rangeMin, rangeMax });
-      return;
-    }
-    if (!bounds || !Number.isFinite(bounds.max) || Number(bounds.max) === 0) return;
-    if (
-      row.template === "R-14" ||
-      row.template === "R-15" ||
-      isR14Row(row) ||
-      isR15Row(row) ||
-      matchesR14UucId(row.uuc_id, row.instrumentId, row.descriptionOfUUC) ||
-      matchesR15UucId(row.uuc_id, row.instrumentId, row.descriptionOfUUC)
-    ) {
-      return;
-    }
-    const opts = { whileTyping };
-    const minBad = isRangeInputOutsideAuthorized(rangeMin, limits, opts);
-    const maxBad = isRangeInputOutsideAuthorized(rangeMax, limits, opts);
-    if (!minBad && !maxBad) return;
-    const sig = `${row.key}|${rangeMin}|${rangeMax}|${bounds?.min}|${bounds?.max}`;
-    if (warnedSigRef.current === sig) return;
-    warnedSigRef.current = sig;
-    setRangeWarning({ rangeMin, rangeMax, minBad, maxBad });
-  };
-
-  useEffect(() => {
-    if (
-      row.is_test_row ||
-      isElectroTechnicalRow(row) ||
-      isR12Row(row) ||
-      isR14Row(row) ||
-      isR15Row(row) ||
-      matchesR14UucId(row.uuc_id, row.instrumentId, row.descriptionOfUUC) ||
-      matchesR15UucId(row.uuc_id, row.instrumentId, row.descriptionOfUUC)
-    ) {
-      return;
-    }
-    checkRangeValues(row.rangeMin, row.rangeMax);
-  }, [row.authorized_range_min, row.authorized_range_max, row.uucData, row.result_used]);
 
   const handleRangeChange = (field) => (e) => {
     const value = e.target.value;
     patchRow(row.key, { [field]: value });
-    const nextMin = field === "rangeMin" ? value : row.rangeMin;
-    const nextMax = field === "rangeMax" ? value : row.rangeMax;
     if (
-      !bounds &&
+      !authorizedLimits(limitsForRow(row)) &&
       !row.instrumentLoading &&
       !String(row.instrumentId || "").trim() &&
       String(row.descriptionOfUUC || "").trim()
     ) {
       onInstrumentBlur(row.key);
     }
-    checkRangeValues(nextMin, nextMax, true);
   };
 
-  const closeRangeWarning = (proceed) => {
-    if (!proceed && rangeWarning) {
-      warnedSigRef.current = "";
-      patchRow(row.key, {
-        ...(rangeWarning.minBad ? { rangeMin: "", range_min: "" } : {}),
-        ...(rangeWarning.maxBad ? { rangeMax: "", range_max: "" } : {}),
-        ...(rangeWarning.lenMinBad ? { range_min_len: "" } : {}),
-        ...(rangeWarning.lenMaxBad ? { range_max_len: "" } : {}),
-      });
-    }
-    setRangeWarning(null);
-  };
-
-  const handleRangeFieldBlur = (field) => (e) => {
-    const value = e.target.value;
-    const nextMin = field === "rangeMin" ? value : row.rangeMin;
-    const nextMax = field === "rangeMax" ? value : row.rangeMax;
-    checkRangeValues(nextMin, nextMax);
+  const handleRangeFieldBlur = () => () => {
     onRangeBlur(row.key);
   };
 
@@ -459,7 +540,48 @@ export default function BulkRow({
           message: "Radius Gauge limit enforced: Readings must be between 0.6 and 25 mm.",
         }
       : null;
-  if (manualPoints) {
+  if (isD37Row(row)) {
+    const sieveUnit = sieveUnitOf(row);
+    rangeCells = (
+      <>
+        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
+          <TextField
+            variant="standard"
+            select
+            value={sieveUnit}
+            onChange={(e) => {
+              patchRow(row.key, { unit: e.target.value });
+            }}
+            fullWidth
+            size="small"
+            slotProps={{
+              htmlInput: { "aria-label": "Sieve unit" },
+              select: { SelectDisplayProps: gridData(index, COL.range) },
+            }}
+          >
+            <MenuItem value="mm">mm</MenuItem>
+            <MenuItem value="µm">µm</MenuItem>
+          </TextField>
+        </TableCell>
+        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
+          <TextField
+            variant="standard"
+            type="number"
+            placeholder="Size"
+            value={row.rangeMax ?? row.range_max ?? ""}
+            onChange={handleRangeChange("rangeMax")}
+            onBlur={handleRangeFieldBlur("rangeMax")}
+            fullWidth
+            size="small"
+            slotProps={{ htmlInput: {
+              "aria-label": "Specified dimension",
+              ...gridData(index, COL.range + 1),
+            } }}
+          />
+        </TableCell>
+      </>
+    );
+  } else if (manualPoints) {
     const points = Array.isArray(row[manualPoints.field]) ? row[manualPoints.field] : [];
     const savePoints = (next, focusIndex) => {
       if (focusIndex != null) feelerFocusIndex.current = focusIndex;
@@ -498,12 +620,13 @@ export default function BulkRow({
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
+                  if (e.key !== "Enter" || e.shiftKey) return;
                   e.preventDefault();
                   const newPoints = [...points, ""];
                   savePoints(newPoints, newPoints.length - 1);
                 }}
                 style={{ width: "60px", padding: "2px" }}
+                {...gridData(index, COL.range + idx)}
               />
               <button
                 type="button"
@@ -547,7 +670,10 @@ export default function BulkRow({
               onBlur={handleRangeFieldBlur("rangeMin")}
               fullWidth
               size="small"
-              inputProps={{ "aria-label": "Angle range min" }}
+              slotProps={{ htmlInput: {
+                "aria-label": "Angle range min",
+                ...gridData(index, COL.range),
+              } }}
             />
             <div style={{ ...fieldLabel, marginTop: 4 }}>Length</div>
             <TextField
@@ -556,13 +682,13 @@ export default function BulkRow({
               placeholder="5"
               value={row.range_min_len ?? ""}
               onChange={set("range_min_len")}
-              onBlur={(e) => {
-                checkD20Ranges({ rangeMinLen: e.target.value });
-                onReadingInputsBlur?.(row.key);
-              }}
+              onBlur={() => onReadingInputsBlur?.(row.key)}
               fullWidth
               size="small"
-              inputProps={{ "aria-label": "Length range min" }}
+              slotProps={{ htmlInput: {
+                "aria-label": "Length range min",
+                ...gridData(index, COL.range + 1),
+              } }}
             />
           </div>
         </TableCell>
@@ -581,7 +707,10 @@ export default function BulkRow({
               onBlur={handleRangeFieldBlur("rangeMax")}
               fullWidth
               size="small"
-              inputProps={{ "aria-label": "Angle range max" }}
+              slotProps={{ htmlInput: {
+                "aria-label": "Angle range max",
+                ...gridData(index, COL.range + 2),
+              } }}
             />
             <div style={{ ...fieldLabel, marginTop: 4 }}>Length</div>
             <TextField
@@ -590,19 +719,19 @@ export default function BulkRow({
               placeholder="35"
               value={row.range_max_len ?? ""}
               onChange={set("range_max_len")}
-              onBlur={(e) => {
-                checkD20Ranges({ rangeMaxLen: e.target.value });
-                onReadingInputsBlur?.(row.key);
-              }}
+              onBlur={() => onReadingInputsBlur?.(row.key)}
               fullWidth
               size="small"
-              inputProps={{ "aria-label": "Length range max" }}
+              slotProps={{ htmlInput: {
+                "aria-label": "Length range max",
+                ...gridData(index, COL.range + 3),
+              } }}
             />
           </div>
         </TableCell>
       </>
     );
-  } else if (template === "E01" || template === "E02") {
+  } else if (template === "E01" || template === "E02" || template === "E03" || template === "E04" || template === "E05" || template === "E06" || template === "E07" || template === "E08") {
     rangeCells = (
       <TableCell
         colSpan={2}
@@ -612,6 +741,10 @@ export default function BulkRow({
         <ElectroCustomPointPanel
           customPoints={preserveManualElectroCustomPoints(row.customPoints)}
           onAdd={(newPoint) => addElectroCustomPoint?.(row.key, newPoint)}
+          onRemove={(pointIndex) => removeElectroCustomPoint?.(row.key, pointIndex)}
+          rowIndex={index}
+          row={row}
+          patchRow={patchRow}
         />
       </TableCell>
     );
@@ -644,13 +777,14 @@ export default function BulkRow({
               onBlur={handleRangeFieldBlur("rangeMin")}
               size="small"
               sx={{ flex: 1, minWidth: 56 }}
-              inputProps={{ "aria-label": "Range Min" }}
+              slotProps={{ htmlInput: { "aria-label": "Range Min", ...gridData(index, COL.range) } }}
             />
             <select
               aria-label="R-14 min unit"
               value={minUnit}
               onChange={(e) => patchRow(row.key, { r14_min_unit: e.target.value })}
               style={electroSelectSx}
+              {...gridData(index, COL.range + 1)}
             >
               {r14Units.map((option) => (
                 <option key={option} value={option}>
@@ -674,13 +808,14 @@ export default function BulkRow({
               onBlur={handleRangeFieldBlur("rangeMax")}
               size="small"
               sx={{ flex: 1, minWidth: 48 }}
-              inputProps={{ "aria-label": "Range Max" }}
+              slotProps={{ htmlInput: { "aria-label": "Range Max", ...gridData(index, COL.range + 2) } }}
             />
             <select
               aria-label="R-14 max unit"
               value={maxUnit}
               onChange={(e) => patchRow(row.key, { r14_max_unit: e.target.value })}
               style={electroSelectSx}
+              {...gridData(index, COL.range + 3)}
             >
               {r14Units.map((option) => (
                 <option key={option} value={option}>
@@ -695,7 +830,7 @@ export default function BulkRow({
               onChange={set("test_voltage")}
               size="small"
               sx={{ width: 78, "& .MuiInputBase-input": { fontSize: 11 } }}
-              inputProps={{ "aria-label": "Test voltage" }}
+              slotProps={{ htmlInput: { "aria-label": "Test voltage", ...gridData(index, COL.range + 4) } }}
             />
           </div>
         </TableCell>
@@ -712,27 +847,40 @@ export default function BulkRow({
           <TextField
             variant="standard"
             type="number"
-            placeholder="Min (min)"
+            placeholder="Min"
             value={row.rangeMin}
             onChange={handleRangeChange("rangeMin")}
             onBlur={handleRangeFieldBlur("rangeMin")}
             fullWidth
             size="small"
-            inputProps={{ "aria-label": "Range Min minutes" }}
+            slotProps={{ htmlInput: { "aria-label": "Range Min", ...gridData(index, COL.range) } }}
           />
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
-          <TextField
-            variant="standard"
-            type="number"
-            placeholder="Max (min)"
-            value={row.rangeMax}
-            onChange={handleRangeChange("rangeMax")}
-            onBlur={handleRangeFieldBlur("rangeMax")}
-            fullWidth
-            size="small"
-            inputProps={{ "aria-label": "Range Max minutes" }}
-          />
+        <TableCell sx={{ ...cellSx, minWidth: 120 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <TextField
+              variant="standard"
+              type="number"
+              placeholder="Max"
+              value={row.rangeMax}
+              onChange={handleRangeChange("rangeMax")}
+              onBlur={handleRangeFieldBlur("rangeMax")}
+              size="small"
+              sx={{ flex: 1, minWidth: 48 }}
+              slotProps={{ htmlInput: { "aria-label": "Range Max", ...gridData(index, COL.range + 1) } }}
+            />
+            <select
+              aria-label="Timer unit"
+              value={["sec", "min", "hrs"].includes(String(row.unit || "").toLowerCase()) ? String(row.unit).toLowerCase() : "sec"}
+              onChange={(e) => patchRow(row.key, { unit: e.target.value })}
+              style={electroSelectSx}
+              {...gridData(index, COL.range + 2)}
+            >
+              <option value="sec">sec</option>
+              <option value="min">min</option>
+              <option value="hrs">hrs</option>
+            </select>
+          </div>
         </TableCell>
       </>
     );
@@ -757,13 +905,14 @@ export default function BulkRow({
               onBlur={handleRangeFieldBlur("rangeMin")}
               size="small"
               sx={{ flex: 1, minWidth: 56 }}
-              inputProps={{ "aria-label": "Range Min" }}
+              slotProps={{ htmlInput: { "aria-label": "Range Min", ...gridData(index, COL.range) } }}
             />
             <select
               aria-label="R-12 unit"
               value={row.r12_unit || "V"}
               onChange={(e) => patchRow(row.key, { r12_unit: e.target.value })}
               style={electroSelectSx}
+              {...gridData(index, COL.range + 1)}
             >
               {R12_UNITS.map((option) => (
                 <option key={option} value={option}>
@@ -783,7 +932,7 @@ export default function BulkRow({
             onBlur={handleRangeFieldBlur("rangeMax")}
             fullWidth
             size="small"
-            inputProps={{ "aria-label": "Range Max" }}
+            slotProps={{ htmlInput: { "aria-label": "Range Max", ...gridData(index, COL.range + 2) } }}
           />
         </TableCell>
       </>
@@ -809,35 +958,41 @@ export default function BulkRow({
     rangeCells = (
       <TableCell colSpan={2} sx={{ ...cellSx, minWidth: 180 }}>
         <Stack spacing={0.5}>
-          {rods.map((rod, index) => (
-            <Stack key={index} direction="row" spacing={0.5} alignItems="center">
+          {rods.map((rod, rodIndex) => (
+            <Stack key={rodIndex} direction="row" spacing={0.5} alignItems="center">
               <TextField
                 variant="standard"
                 type="number"
                 placeholder="Min"
                 value={rod.min ?? ""}
-                onChange={(e) => updateRod(index, "min", e.target.value)}
+                onChange={(e) => updateRod(rodIndex, "min", e.target.value)}
                 onBlur={handleRangeFieldBlur("rangeMin")}
                 size="small"
                 sx={{ width: 64 }}
-                inputProps={{ "aria-label": `Rod ${index + 1} min` }}
+                slotProps={{ htmlInput: {
+                  "aria-label": `Rod ${rodIndex + 1} min`,
+                  ...gridData(index, COL.range + rodIndex * 2),
+                } }}
               />
               <TextField
                 variant="standard"
                 type="number"
                 placeholder="Max"
                 value={rod.max ?? ""}
-                onChange={(e) => updateRod(index, "max", e.target.value)}
+                onChange={(e) => updateRod(rodIndex, "max", e.target.value)}
                 onBlur={handleRangeFieldBlur("rangeMax")}
                 size="small"
                 sx={{ width: 64 }}
-                inputProps={{ "aria-label": `Rod ${index + 1} max` }}
+                slotProps={{ htmlInput: {
+                  "aria-label": `Rod ${rodIndex + 1} max`,
+                  ...gridData(index, COL.range + rodIndex * 2 + 1),
+                } }}
               />
-              {index > 0 ? (
+              {rodIndex > 0 ? (
                 <Button
                   size="small"
                   color="error"
-                  onClick={() => saveRods(rods.filter((_, i) => i !== index))}
+                  onClick={() => saveRods(rods.filter((_, i) => i !== rodIndex))}
                   sx={{ minWidth: 28, px: 0.5 }}
                 >
                   −
@@ -867,6 +1022,7 @@ export default function BulkRow({
             row={row}
             patchRow={patchRow}
             side="min"
+            rowIndex={index}
             onBlur={() => onReadingInputsBlur?.(row.key)}
           />
         </TableCell>
@@ -878,6 +1034,7 @@ export default function BulkRow({
             row={row}
             patchRow={patchRow}
             side="max"
+            rowIndex={index}
             onBlur={() => onReadingInputsBlur?.(row.key)}
           />
         </TableCell>
@@ -899,7 +1056,7 @@ export default function BulkRow({
                 disabled={lockRangeInputs}
                 fullWidth
                 size="small"
-                inputProps={{ "aria-label": "Temp Min °C" }}
+                slotProps={{ htmlInput: { "aria-label": "Temp Min °C", ...gridData(index, COL.range) } }}
               />
               <TextField
                 variant="standard"
@@ -910,20 +1067,49 @@ export default function BulkRow({
                 onBlur={() => onReadingInputsBlur?.(row.key)}
                 fullWidth
                 size="small"
-                inputProps={{ "aria-label": "RH Min %RH" }}
+                slotProps={{ htmlInput: { "aria-label": "RH Min %RH", ...gridData(index, COL.range + 1) } }}
               />
             </Stack>
           ) : (
-            <TextField
-              variant="standard"
-              type="number"
-              value={row.rangeMin}
-              onChange={handleRangeChange("rangeMin")}
-              onBlur={handleRangeFieldBlur("rangeMin")}
-              disabled={lockRangeInputs}
-              fullWidth
-              size="small"
-            />
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <TextField
+                variant="standard"
+                type="number"
+                value={row.rangeMin}
+                onChange={handleRangeChange("rangeMin")}
+                onBlur={handleRangeFieldBlur("rangeMin")}
+                disabled={lockRangeInputs}
+                fullWidth
+                size="small"
+                sx={{ flex: 1, minWidth: 56 }}
+                slotProps={{ htmlInput: gridData(index, COL.range) }}
+              />
+              <TextField
+                variant="standard"
+                select
+                value={row.unit || ""}
+                onChange={(e) => patchRow(row.key, { unit: e.target.value })}
+                onBlur={() => {
+                  onRangeBlur?.(row.key);
+                  onReadingInputsBlur?.(row.key);
+                }}
+                size="small"
+                sx={{ width: 58, flexShrink: 0 }}
+                slotProps={{
+                  htmlInput: { "aria-label": "Range unit" },
+                  select: { displayEmpty: true },
+                }}
+              >
+                <MenuItem value=""> </MenuItem>
+                {["mm", "m", "µm", "cm", "in"]
+                  .concat(row.unit && !["mm", "m", "µm", "cm", "in"].includes(row.unit) ? [row.unit] : [])
+                  .map((option) => (
+                    <MenuItem key={option} value={option}>
+                      {option}
+                    </MenuItem>
+                  ))}
+              </TextField>
+            </Stack>
           )}
         </TableCell>
         <TableCell sx={{ ...cellSx, minWidth: isDualRange ? 92 : 80 }}>
@@ -939,7 +1125,7 @@ export default function BulkRow({
                 disabled={isR07}
                 fullWidth
                 size="small"
-                inputProps={{ "aria-label": "Temp Max °C" }}
+                slotProps={{ htmlInput: { "aria-label": "Temp Max °C", ...gridData(index, COL.range + 2) } }}
               />
               <TextField
                 variant="standard"
@@ -950,20 +1136,28 @@ export default function BulkRow({
                 onBlur={() => onReadingInputsBlur?.(row.key)}
                 fullWidth
                 size="small"
-                inputProps={{ "aria-label": "RH Max %RH" }}
+                slotProps={{ htmlInput: { "aria-label": "RH Max %RH", ...gridData(index, COL.range + 3) } }}
               />
             </Stack>
           ) : (
-            <TextField
-              variant="standard"
-              type="number"
-              value={row.rangeMax}
-              onChange={handleRangeChange("rangeMax")}
-              onBlur={handleRangeFieldBlur("rangeMax")}
-              disabled={isR07}
-              fullWidth
-              size="small"
-            />
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <TextField
+                variant="standard"
+                type="number"
+                value={row.rangeMax}
+                onChange={handleRangeChange("rangeMax")}
+                onBlur={handleRangeFieldBlur("rangeMax")}
+                disabled={isR07}
+                fullWidth
+                size="small"
+                slotProps={{ htmlInput: gridData(index, COL.range + 1) }}
+              />
+              {row.unit ? (
+                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+                  {row.unit}
+                </Typography>
+              ) : null}
+            </Stack>
           )}
         </TableCell>
       </>
@@ -971,10 +1165,28 @@ export default function BulkRow({
   }
 
   return (
-    <>
-    <TableRow hover>
+    <TableRow
+      hover
+      onFocus={() => onRowFocus?.(index)}
+      onKeyDownCapture={handleGridKeyDown}
+      sx={
+        hasWarning
+          ? {
+              backgroundColor: "#ffebee",
+              boxShadow: "inset 0 0 0 2px #d32f2f",
+              "&:hover": { backgroundColor: "#ffcdd2" },
+            }
+          : undefined
+      }
+    >
       <TableCell sx={{ ...cellSx, textAlign: "center", fontWeight: "bold" }}>
-        {index + 1}
+        <span
+          tabIndex={-1}
+          {...gridData(index, COL.sr)}
+          style={{ display: "inline-block", minWidth: 16, outline: "none" }}
+        >
+          {index + 1}
+        </span>
       </TableCell>
 
       <TableCell sx={{ ...cellSx, minWidth: 180 }}>
@@ -988,7 +1200,10 @@ export default function BulkRow({
             }
             fullWidth
             size="small"
-            inputProps={{ "aria-label": "Description of UUC" }}
+            slotProps={{ htmlInput: {
+              "aria-label": "Description of UUC",
+              ...gridData(index, COL.description),
+            } }}
           />
           <TextField
             variant="standard"
@@ -1006,16 +1221,17 @@ export default function BulkRow({
               }
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
+              if (e.key !== "Enter" || e.shiftKey) return;
               e.preventDefault();
               e.target.blur();
             }}
             fullWidth
             size="small"
-            inputProps={{
+            slotProps={{ htmlInput: {
               "aria-label": "UUC ID",
               style: { fontSize: 12, color: "#6b7280" },
-            }}
+              ...gridData(index, COL.uucId),
+            } }}
           />
         </Stack>
         {row.instrumentLoading && (
@@ -1032,7 +1248,30 @@ export default function BulkRow({
       </TableCell>
 
       <TableCell sx={{ ...cellSx, minWidth: 100 }}>
-        <TextField variant="standard" value={row.make} onChange={set("make")} fullWidth size="small" />
+        <TextField
+          variant="standard"
+          value={row.make}
+          onChange={set("make")}
+          fullWidth
+          size="small"
+          slotProps={{ htmlInput: gridData(index, COL.make) }}
+        />
+      </TableCell>
+
+      <TableCell sx={{ ...cellSx, minWidth: 120 }}>
+        <TextField
+          variant="standard"
+          placeholder="e.g. At-Site"
+          value={row.location || ""}
+          onChange={(e) => onLocationChange?.(index, e.target.value)}
+          fullWidth
+          size="small"
+          slotProps={{ htmlInput: {
+            "aria-label": "Location",
+            list: "location-suggestions",
+            ...gridData(index, COL.location),
+          } }}
+        />
       </TableCell>
 
       {rangeCells}
@@ -1053,7 +1292,7 @@ export default function BulkRow({
               onBlur={() => onReadingInputsBlur?.(row.key)}
               fullWidth
               size="small"
-              inputProps={{ "aria-label": "Angle least count" }}
+              slotProps={{ htmlInput: { "aria-label": "Angle least count", ...gridData(index, COL.lc) } }}
             />
             <div style={{ fontSize: 10, lineHeight: 1.1, color: "#6b7280", marginTop: 4 }}>Length</div>
             <TextField
@@ -1065,19 +1304,23 @@ export default function BulkRow({
               onBlur={() => onReadingInputsBlur?.(row.key)}
               fullWidth
               size="small"
-              inputProps={{ "aria-label": "Length least count" }}
+              slotProps={{ htmlInput: { "aria-label": "Length least count", ...gridData(index, COL.lcExtra) } }}
             />
           </div>
         ) : (
           <TextField
             variant="standard"
             placeholder="e.g. 0.01"
-            value={row.leastCount ?? ""}
-            onChange={set("leastCount")}
+            value={row.leastCount ?? row.lc ?? ""}
+            onChange={(e) => {
+              const value = e.target.value;
+              patchRow(row.key, { leastCount: value, lc: value });
+            }}
             onBlur={() => onReadingInputsBlur?.(row.key)}
             disabled={lockRangeAndLc}
             fullWidth
             size="small"
+            slotProps={{ htmlInput: gridData(index, COL.lc) }}
           />
         )}
       </TableCell>
@@ -1091,6 +1334,7 @@ export default function BulkRow({
           onBlur={() => onReadingInputsBlur?.(row.key)}
           fullWidth
           size="small"
+          slotProps={{ select: { SelectDisplayProps: gridData(index, COL.accuracy) } }}
         >
           {ACCURACY_OPTIONS.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
@@ -1110,6 +1354,7 @@ export default function BulkRow({
           }
           fullWidth
           size="small"
+          slotProps={{ select: { SelectDisplayProps: gridData(index, COL.points) } }}
         >
           {POINT_COUNT_OPTIONS.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
@@ -1120,14 +1365,28 @@ export default function BulkRow({
       </TableCell>
 
       <TableCell sx={{ ...cellSx, minWidth: 90 }}>
-        <TextField variant="standard" value={row.idNo} onChange={set("idNo")} fullWidth size="small" />
+        <TextField
+          variant="standard"
+          value={row.idNo}
+          onChange={set("idNo")}
+          fullWidth
+          size="small"
+          slotProps={{ htmlInput: gridData(index, COL.idNo) }}
+        />
       </TableCell>
 
       <TableCell sx={{ ...cellSx, minWidth: 130 }}>
         <DatePicker
           value={row.calDate}
           onChange={(v) => patchRow(row.key, { calDate: v })}
-          slotProps={{ textField: { variant: "standard", size: "small", fullWidth: true } }}
+          slotProps={{
+            textField: {
+              variant: "standard",
+              size: "small",
+              fullWidth: true,
+              slotProps: { htmlInput: gridData(index, COL.calDate) },
+            },
+          }}
         />
       </TableCell>
 
@@ -1135,7 +1394,14 @@ export default function BulkRow({
         <DatePicker
           value={row.dueDate}
           onChange={(v) => patchRow(row.key, { dueDate: v })}
-          slotProps={{ textField: { variant: "standard", size: "small", fullWidth: true } }}
+          slotProps={{
+            textField: {
+              variant: "standard",
+              size: "small",
+              fullWidth: true,
+              slotProps: { htmlInput: gridData(index, COL.dueDate) },
+            },
+          }}
         />
       </TableCell>
 
@@ -1162,6 +1428,7 @@ export default function BulkRow({
                 onChange={set("unit")}
                 size="small"
                 sx={{ minWidth: 88 }}
+                slotProps={{ select: { SelectDisplayProps: gridData(index, COL.resultUnit) } }}
               >
                 {pressureUnitOptions.map((opt) => (
                   <MenuItem key={opt.value} value={opt.value}>
@@ -1201,6 +1468,7 @@ export default function BulkRow({
             onChange={set("copyFromIndex")}
             size="small"
             sx={{ width: 56 }}
+            slotProps={{ htmlInput: gridData(index, COL.copyFrom) }}
           />
           <Tooltip title="Copy row">
             <IconButton size="small" onClick={() => onCopyRow(row.key)}>
@@ -1218,28 +1486,5 @@ export default function BulkRow({
         )}
       </TableCell>
     </TableRow>
-    <Dialog
-      open={Boolean(rangeWarning)}
-      onClose={() => closeRangeWarning(false)}
-    >
-      <DialogTitle>Range limit</DialogTitle>
-      <DialogContent>
-        <DialogContentText>{RANGE_LIMIT_MESSAGE}</DialogContentText>
-        {rangeWarning?.message ? (
-          <DialogContentText sx={{ mt: 1 }}>{rangeWarning.message}</DialogContentText>
-        ) : bounds ? (
-          <DialogContentText sx={{ mt: 1 }}>
-            Authorized range for this UUC: {bounds.min} – {bounds.max}
-          </DialogContentText>
-        ) : null}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => closeRangeWarning(false)}>Cancel</Button>
-        <Button variant="contained" onClick={() => closeRangeWarning(true)}>
-          Proceed
-        </Button>
-      </DialogActions>
-    </Dialog>
-    </>
   );
 }

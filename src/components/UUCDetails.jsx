@@ -375,7 +375,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           <>
         <Grid size={isR14 ? 1.5 : 2}>
           <TextField
-            label={isR15 ? "Min (min)" : "Min"}
+            label="Min"
             type="number"
             value={form.rangeMin}
             onChange={handleRangeChange("rangeMin")}
@@ -413,7 +413,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
         </Grid>
         <Grid size={isR14 ? 1.5 : 2}>
           <TextField
-            label={isR15 ? "Max (min)" : "Max"}
+            label="Max"
             type="number"
             value={form.rangeMax}
             onChange={handleRangeChange("rangeMax")}
@@ -424,6 +424,22 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             inputProps={{ min: 0 }}
           />
         </Grid>
+        {isR15 ? (
+          <Grid size={1.5}>
+            <TextField
+              label="Unit"
+              select
+              value={["sec", "min", "hrs"].includes(String(form.unit || "").toLowerCase()) ? String(form.unit).toLowerCase() : "sec"}
+              onChange={handleChange("unit")}
+              fullWidth
+              size="small"
+            >
+              <MenuItem value="sec">sec</MenuItem>
+              <MenuItem value="min">min</MenuItem>
+              <MenuItem value="hrs">hrs</MenuItem>
+            </TextField>
+          </Grid>
+        ) : null}
         {isR14 ? (
           <Grid size={1}>
             <TextField

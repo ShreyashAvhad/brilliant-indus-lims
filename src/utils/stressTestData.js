@@ -2,6 +2,7 @@ import dayjs from "dayjs";
 import { ACCURACY_OPTIONS } from "./accuracyOptions";
 import { makeEmptyRow } from "./emptyBulkRow";
 import {
+  electroInstrumentKind,
   inferElectroTemplate,
   overrideFetchedUucTemplate,
   persistElectroResultUsed,
@@ -47,13 +48,21 @@ export function generateMockRow(uuc = {}, baseEmptyRow = makeEmptyRow(0)) {
     fetched.result_used ||
     "";
 
+  const kind = electroInstrumentKind({
+    instrumentId: id,
+    uuc_id: id,
+    template,
+  });
+  const isVoltOrAmp = kind === "voltmeter" || kind === "ammeter";
   const mockData = {
     ...baseEmptyRow,
     instrumentId: id,
-    descriptionOfUUC: fetched.description || fetched.name || id || "Test Instrument",
+    descriptionOfUUC: isVoltOrAmp
+      ? ""
+      : (fetched.description || fetched.name || id || "Test Instrument"),
     lastResolvedDescription:
       fetched.description || fetched.name || id || "Test Instrument",
-    uucSubType: fetched.sub_type || "",
+    uucSubType: isVoltOrAmp ? "" : (fetched.sub_type || ""),
     template,
     result_used: persistElectroResultUsed(template, fetched.result_used) || template,
     make: fetched.make || "TestMake",
@@ -92,7 +101,7 @@ export function generateMockRow(uuc = {}, baseEmptyRow = makeEmptyRow(0)) {
     mockData.dcv_max = "10";
     mockData.acv_min = "0";
     mockData.acv_max = "230";
-  } else if (temp === "R-12" || layout === "R-12" || /U-E03|U-E04|U-E05|U-E06/i.test(id)) {
+  } else if (temp === "R-12" || layout === "R-12") {
     mockData.template = "R-12";
     mockData.result_used = "R-12";
     mockData.rangeMin = "0";
@@ -115,6 +124,7 @@ export function generateMockRow(uuc = {}, baseEmptyRow = makeEmptyRow(0)) {
     mockData.result_used = "R-15";
     mockData.rangeMin = "5";
     mockData.rangeMax = "60";
+    mockData.unit = "min";
   } else if (temp === "R-09" || layout === "R-09" || /U-T01/i.test(id)) {
     mockData.template = "R-09";
     mockData.result_used = "R-09";

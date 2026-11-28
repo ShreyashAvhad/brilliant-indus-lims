@@ -14,6 +14,12 @@ export const RESULT_CODES = {
   R15: "R-15",
   E01: "E01",
   E02: "E02",
+  E03: "E03",
+  E04: "E04",
+  E05: "E05",
+  E06: "E06",
+  E07: "E07",
+  E08: "E08",
 };
 
 const KNOWN_LAYOUTS = new Set(Object.values(RESULT_CODES));
@@ -24,6 +30,12 @@ const LAYOUT_ALIASES = {
   R15: "R-15",
   "E-01": "E01",
   "E-02": "E02",
+  "E-03": "E03",
+  "E-04": "E04",
+  "E-05": "E05",
+  "E-06": "E06",
+  "E-07": "E07",
+  "E-08": "E08",
 };
 
 export function normalizeResultUsed(value) {

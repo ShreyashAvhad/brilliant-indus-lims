@@ -4,7 +4,7 @@ import { isRowEmpty } from "./emptyBulkRow";
 import { generateResultTableData } from "./calculations";
 import { getCertificateProfile } from "./certificateProfile";
 import { normalizeMatchPayload, primaryMaster } from "./mappedMasters";
-import { pickCmc, readingsToCalibrationData, applyCalibrationFormats, expandR08Rows, ensureReadings, generateUucReading, generateAutomatedReadings, isR09Readings, isR10Readings, isElectroReadings, isR12Readings, isR14Readings, isR15Readings, inferElectroTemplate, persistElectroResultUsed, isR15Row, matchesR15UucId, isUaTachometerRow, isTachometerReadings, isVernierRow, isVernierReadings, isDimensionalUmRow, isDimensionalUmReadings, isAngularRow, isAngularReadings, isD09Row, isD09Readings, isRodRow, isRodReadings, isD17Row, isD17Readings, isTapeRow, isTapeReadings, isD25Row, isD25Readings, isUtgRow, isUtgReadings, isD42Row, isD42Readings, isD18Row, isD18Readings, isD20Row, isD20Readings, isD21Row, isD21Readings, isD22Row, isD22Readings, isD19Row, isD19Readings, isD31Row, isD31Readings, isD32Row, isD32Readings, hasReadings, resolveCmcBands } from "./readings";
+import { pickCmc, readingsToCalibrationData, applyCalibrationFormats, expandR08Rows, ensureReadings, generateUucReading, generateAutomatedReadings, isR09Readings, isR10Readings, isElectroReadings, isR12Readings, isR14Readings, isR15Readings, inferElectroTemplate, persistElectroResultUsed, isR15Row, matchesR15UucId, isUaTachometerRow, isTachometerReadings, isVernierRow, isVernierReadings, isDimensionalUmRow, isDimensionalUmReadings, isAngularRow, isAngularReadings, isD09Row, isD09Readings, isRodRow, isRodReadings, isD17Row, isD17Readings, isTapeRow, isTapeReadings, isD25Row, isD25Readings, isUtgRow, isUtgReadings, isD42Row, isD42Readings, isD18Row, isD18Readings, isD20Row, isD20Readings, isD21Row, isD21Readings, isD22Row, isD22Readings, isD19Row, isD19Readings, isD31Row, isD31Readings, isD32Row, isD32Readings, isD41Row, isD41Readings, isD27Row, isD27Readings, isD37Row, isD37Readings, isD12Readings, isGaugeP01Row, isGaugeP01Readings, isTransmitterRow, isTransmitterReadings, isThermalT02Row, isThermalT02Readings, isT06Row, isThermalT07Row, withTransmitterMultimeter, selectCompoundGaugeMasters, hasReadings, resolveCmcBands } from "./readings";
 import { resultLayout } from "./resultTable";
 import { incrementStringNumber } from "./incrementStringNumber";
 
@@ -14,15 +14,15 @@ function formatDate(value) {
 }
 
 async function ensureMaster(row) {
-  const uucId = (row.instrumentId || "").trim();
+  const uucId = String(row.instrumentId || row.uuc_id || "").trim();
   if (!uucId) {
     throw new Error("Missing UUC id");
   }
   const res = await axios.get("/api/match-master", {
     params: {
       uuc_id: uucId,
-      rangeMax: row.rangeMax || undefined,
-      rangeMin: row.rangeMin || undefined,
+      rangeMax: row.rangeMax === "" || row.rangeMax == null ? undefined : row.rangeMax,
+      rangeMin: row.rangeMin === "" || row.rangeMin == null ? undefined : row.rangeMin,
     },
   });
   return normalizeMatchPayload(res.data);
@@ -107,6 +107,9 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
           );
         }
         if (layout === "R-10") {
+          if (isThermalT02Row(row) || isThermalT02Row(uucData) || isT06Row(row) || isT06Row(uucData) || isThermalT07Row(row) || isThermalT07Row(uucData)) {
+            return generateAutomatedReadings(row) || row.readings;
+          }
           if (isR10Readings(row.readings)) return row.readings;
           return (
             generateAutomatedReadings({ ...row, result_used: resultUsed }) ||
@@ -120,7 +123,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
             row.readings
           );
         }
-        if (layout === "E01" || layout === "E02") {
+        if (layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06" || layout === "E07" || layout === "E08") {
           return (
             generateAutomatedReadings({
               ...row,
@@ -215,6 +218,21 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         if (isD32Row(row) || isD32Row(uucData)) {
           return generateAutomatedReadings(row) || row.readings;
         }
+        if (isD41Row(row) || isD41Row(uucData)) {
+          return generateAutomatedReadings(row) || row.readings;
+        }
+        if (isD27Row(row) || isD27Row(uucData)) {
+          return generateAutomatedReadings(row) || row.readings;
+        }
+        if (isD37Row(row) || isD37Row(uucData)) {
+          return generateAutomatedReadings(row) || row.readings;
+        }
+        if (isGaugeP01Row(row) || isGaugeP01Row(uucData)) {
+          return generateAutomatedReadings(row) || row.readings;
+        }
+        if (isTransmitterRow(row) || isTransmitterRow(uucData)) {
+          return generateAutomatedReadings(row) || row.readings;
+        }
         const hasReadingsData = Array.isArray(row.readings)
           ? row.readings.length > 0
           : hasReadings(row.readings);
@@ -247,6 +265,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         isAngularReadings(sourceReadings) ||
         isD09Readings(sourceReadings) ||
         isRodReadings(sourceReadings) ||
+        isD12Readings(sourceReadings) ||
         isD17Readings(sourceReadings) ||
         isTapeReadings(sourceReadings) ||
         isD25Readings(sourceReadings) ||
@@ -258,7 +277,13 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         isD22Readings(sourceReadings) ||
         isD19Readings(sourceReadings) ||
         isD31Readings(sourceReadings) ||
-        isD32Readings(sourceReadings)
+        isD32Readings(sourceReadings) ||
+        isD41Readings(sourceReadings) ||
+        isD27Readings(sourceReadings) ||
+        isD37Readings(sourceReadings) ||
+        isGaugeP01Readings(sourceReadings) ||
+        isTransmitterReadings(sourceReadings) ||
+        isThermalT02Readings(sourceReadings)
         ? sourceReadings
         : ensureReadings(sourceReadings).map((reading) => {
         const hasStd =
@@ -289,6 +314,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         isAngularReadings(readingsReady) ||
         isD09Readings(readingsReady) ||
         isRodReadings(readingsReady) ||
+        isD12Readings(readingsReady) ||
         isD17Readings(readingsReady) ||
         isTapeReadings(readingsReady) ||
         isD25Readings(readingsReady) ||
@@ -300,7 +326,13 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         isD22Readings(readingsReady) ||
         isD19Readings(readingsReady) ||
         isD31Readings(readingsReady) ||
-        isD32Readings(readingsReady)
+        isD32Readings(readingsReady) ||
+        isD41Readings(readingsReady) ||
+        isD27Readings(readingsReady) ||
+        isD37Readings(readingsReady) ||
+        isGaugeP01Readings(readingsReady) ||
+        isTransmitterReadings(readingsReady) ||
+        isThermalT02Readings(readingsReady)
         ? readingsReady
         : applyCalibrationFormats(
         readingsToCalibrationData(readingsReady, cmcValue, {
@@ -325,6 +357,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         isAngularReadings(readingsReady) ||
         isD09Readings(readingsReady) ||
         isRodReadings(readingsReady) ||
+        isD12Readings(readingsReady) ||
         isD17Readings(readingsReady) ||
         isTapeReadings(readingsReady) ||
         isD25Readings(readingsReady) ||
@@ -336,7 +369,13 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         isD22Readings(readingsReady) ||
         isD19Readings(readingsReady) ||
         isD31Readings(readingsReady) ||
-        isD32Readings(readingsReady)
+        isD32Readings(readingsReady) ||
+        isD41Readings(readingsReady) ||
+        isD27Readings(readingsReady) ||
+        isD37Readings(readingsReady) ||
+        isGaugeP01Readings(readingsReady) ||
+        isTransmitterReadings(readingsReady) ||
+        isThermalT02Readings(readingsReady)
         ? []
         : expandR08Rows(readingsReady, r08Opts);
       const generated = () =>
@@ -385,7 +424,11 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
           res_max_unit: row.res_max_unit,
         });
       const calibrationData =
-        isD09Row(row) || isD09Row(uucData) || isD17Row(row) || isD17Row(uucData)
+        isTransmitterRow(row) || isTransmitterRow(uucData)
+          ? generateAutomatedReadings(row) || generated()
+          : isGaugeP01Row(row) || isGaugeP01Row(uucData)
+          ? generateAutomatedReadings(row) || generated()
+          : isD09Row(row) || isD09Row(uucData) || isD17Row(row) || isD17Row(uucData)
           ? generateAutomatedReadings(row) || generated()
           : layout === "R-06" || layout === "R-07"
           ? generated()
@@ -397,6 +440,8 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
               ? isR09Readings(fromReadings)
                 ? fromReadings
                 : generated()
+            : isThermalT02Row(row) || isThermalT02Row(uucData) || isT06Row(row) || isT06Row(uucData) || isThermalT07Row(row) || isThermalT07Row(uucData)
+              ? generateAutomatedReadings(row) || generated()
             : layout === "R-10"
               ? (isR10Readings(sourceReadings)
                   ? sourceReadings
@@ -411,7 +456,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
                       ...row,
                       result_used: resultUsed,
                     }) || generated())
-            : layout === "E01" || layout === "E02"
+            : layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06" || layout === "E07" || layout === "E08"
               ? (generateAutomatedReadings({
                   ...row,
                   result_used: resultUsed,
@@ -439,11 +484,27 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
                   result_used: resultUsed,
                   template: row.template || "R-15",
                 }) || generated())
-            : isTachometerReadings(fromReadings) || isVernierReadings(fromReadings) || isDimensionalUmReadings(fromReadings) || isAngularReadings(fromReadings) || isD09Readings(fromReadings) || isRodReadings(fromReadings) || isD17Readings(fromReadings) || isTapeReadings(fromReadings) || isD25Readings(fromReadings) || isUtgReadings(fromReadings) || isD42Readings(fromReadings) || isD18Readings(fromReadings) || isD20Readings(fromReadings) || isD21Readings(fromReadings) || isD22Readings(fromReadings) || isD19Readings(fromReadings) || isD31Readings(fromReadings) || isD32Readings(fromReadings)
+            : isTachometerReadings(fromReadings) || isVernierReadings(fromReadings) || isDimensionalUmReadings(fromReadings) || isAngularReadings(fromReadings) || isD09Readings(fromReadings) || isRodReadings(fromReadings) || isD12Readings(fromReadings) || isD17Readings(fromReadings) || isTapeReadings(fromReadings) || isD25Readings(fromReadings) || isUtgReadings(fromReadings) || isD42Readings(fromReadings) || isD18Readings(fromReadings) || isD20Readings(fromReadings) || isD21Readings(fromReadings) || isD22Readings(fromReadings) || isD19Readings(fromReadings) || isD31Readings(fromReadings) || isD32Readings(fromReadings) || isD41Readings(fromReadings) || isD27Readings(fromReadings) || isD37Readings(fromReadings) || isGaugeP01Readings(fromReadings) || isTransmitterReadings(fromReadings) || isThermalT02Readings(fromReadings)
               ? fromReadings
             : fromReadings.length
               ? fromReadings
               : generated();
+      const listedMasters = withTransmitterMultimeter(
+        selectCompoundGaugeMasters(masters, {
+          instrumentId: row.instrumentId,
+          uuc_id: row.uuc_id || row.instrumentId,
+          rangeMin: row.rangeMin ?? row.range_min,
+          rangeMax: row.rangeMax ?? row.range_max,
+          uucData,
+        }),
+        {
+          instrumentId: row.instrumentId,
+          uuc_id: row.uuc_id || row.instrumentId,
+          rangeMax: row.rangeMax ?? row.range_max,
+          range_max: row.rangeMax ?? row.range_max,
+          uucData,
+        },
+      );
       const rowCertNo = incrementStringNumber(batchDetails.startCertNo, certSeq);
       const certDigits = String(rowCertNo).split("/").pop() || "";
       const paddedCert = String(certDigits).replace(/\D/g, "").padStart(4, "0");
@@ -458,7 +519,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         challanLetterDtd: formatDate(batchDetails.letterDate),
         challanSrfNo: batchDetails.srfNo || "",
         challanDtd: formatDate(batchDetails.srfDate),
-        location: batchDetails.location || "",
+        location: row.location || "",
         dateOfIssue:
           formatDate(batchDetails.dateOfIssue) ||
           formatDate(row.calDate) ||
@@ -476,6 +537,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         rods: Array.isArray(row.rods) ? row.rods : [],
         feeler_points: Array.isArray(row.feeler_points) ? row.feeler_points : [],
         radius_points: Array.isArray(row.radius_points) ? row.radius_points : [],
+        customPoints: Array.isArray(row.customPoints) ? row.customPoints : [],
         range_min: row.rangeMin ?? row.range_min ?? "",
         range_max: row.rangeMax ?? row.range_max ?? "",
         range_min_len: row.range_min_len ?? "",
@@ -513,12 +575,13 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
         rh_range_min: row.rhRangeMin ?? row.rh_range_min ?? "",
         rh_range_max: row.rhRangeMax ?? row.rh_range_max ?? "",
         resolution: row.leastCount,
-        make: row.make,
+        unit: row.unit || uucData.unit || "",
+        make: row.make || "",
         accuracy: row.accuracy,
-        idNumber: row.idNo,
+        idNumber: row.idNo || "",
         result_used: resultUsed || profile.result_used || uucData.result_used || "",
         cmc_value: cmcValue,
-        masters,
+        masters: listedMasters,
         uucData: {
           ...uucData,
           result_used: resultUsed || uucData.result_used,
@@ -526,7 +589,7 @@ export async function buildBulkCertificates(company, rows, batchDetails = {}) {
           cmc_min: uucData.cmc_min || cmcValue,
           cmc_bands: cmcBands,
         },
-        equipment: { masters, uuc },
+        equipment: { masters: listedMasters, uuc },
         profile,
         calibrationData,
         readings: calibrationData,

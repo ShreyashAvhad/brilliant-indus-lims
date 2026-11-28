@@ -22,6 +22,14 @@ import {
   isD19Row,
   isD31Row,
   isD32Row,
+  isD41Row,
+  isD27Row,
+  isD37Row,
+  isGaugeP01Row,
+  isTransmitterRow,
+  isThermalT02Row,
+  isT06Row,
+  isThermalT07Row,
   matchesR15UucId,
   cmcForPoint,
   resolveCmcBands,
@@ -272,6 +280,52 @@ function generateR08Data(opts = {}) {
 }
 
 export function generateResultTableData(resultUsed, opts = {}) {
+  if (isThermalT02Row(opts) || isT06Row(opts) || isThermalT07Row(opts)) {
+    return (
+      generateAutomatedReadings({
+        ...opts,
+        rangeMin: opts.rangeMin,
+        rangeMax: opts.rangeMax,
+        range_min: opts.rangeMin,
+        range_max: opts.rangeMax,
+        leastCount: opts.leastCount,
+        lc: opts.leastCount,
+        pointCount: opts.pointCount,
+        instrumentId: opts.instrumentId,
+        uuc_id: opts.uuc_id || opts.instrumentId,
+      }) || { type: "TEMPERATURE_T02_T05", points: [] }
+    );
+  }
+  if (isTransmitterRow(opts)) {
+    return (
+      generateAutomatedReadings({
+        ...opts,
+        rangeMin: opts.rangeMin,
+        rangeMax: opts.rangeMax,
+        range_min: opts.rangeMin,
+        range_max: opts.rangeMax,
+        leastCount: opts.leastCount,
+        lc: opts.leastCount,
+        pointCount: opts.pointCount,
+        unit: opts.unit,
+        cmc_value: opts.cmc_value,
+      }) || { type: "PRESSURE_TRANSMITTER_P03", points: [] }
+    );
+  }
+  if (isGaugeP01Row(opts)) {
+    return (
+      generateAutomatedReadings({
+        ...opts,
+        rangeMin: opts.rangeMin,
+        rangeMax: opts.rangeMax,
+        range_min: opts.rangeMin,
+        range_max: opts.rangeMax,
+        leastCount: opts.leastCount,
+        lc: opts.leastCount,
+        pointCount: opts.pointCount,
+      }) || { type: "PRESSURE_GAUGE_P01", points: [] }
+    );
+  }
   const layoutRaw = resultLayout(resultUsed);
   const layout =
     isR15Row(opts) ||
@@ -298,6 +352,46 @@ export function generateResultTableData(resultUsed, opts = {}) {
     );
   }
   else if (layout === "R-06") rows = generateR06Data(opts);
+  else if (isD37Row(opts)) {
+    return (
+      generateAutomatedReadings({
+        ...opts,
+        rangeMax: opts.rangeMax,
+        range_max: opts.rangeMax,
+        leastCount: opts.leastCount,
+        lc: opts.leastCount,
+        unit: opts.unit,
+        cmc_value: opts.cmcValue,
+        cmc: opts.cmcValue,
+      }) || { type: "TEST_SIEVE_D37", points: [] }
+    );
+  }
+  else if (isD27Row(opts)) {
+    return (
+      generateAutomatedReadings({
+        ...opts,
+        rangeMax: opts.rangeMax,
+        range_max: opts.rangeMax,
+        leastCount: opts.leastCount,
+        lc: opts.leastCount,
+        cmc_value: opts.cmcValue,
+        cmc: opts.cmcValue,
+      }) || { type: "PISTOL_CALIPER_D27", points: [] }
+    );
+  }
+  else if (isD41Row(opts)) {
+    return (
+      generateAutomatedReadings({
+        ...opts,
+        rangeMax: opts.rangeMax,
+        range_max: opts.rangeMax,
+        leastCount: opts.leastCount,
+        lc: opts.leastCount,
+        cmc_value: opts.cmcValue,
+        cmc: opts.cmcValue,
+      }) || { type: "DIMENSIONAL_D41", points: [] }
+    );
+  }
   else if (isD32Row(opts)) {
     return (
       generateAutomatedReadings({
@@ -454,7 +548,7 @@ export function generateResultTableData(resultUsed, opts = {}) {
       }) || []
     );
   }
-  else if (layout === "E01" || layout === "E02") {
+  else if (layout === "E01" || layout === "E02" || layout === "E03" || layout === "E04" || layout === "E05" || layout === "E06" || layout === "E07" || layout === "E08") {
     return (
       generateAutomatedReadings({
         ...opts,
@@ -501,7 +595,7 @@ export function generateResultTableData(resultUsed, opts = {}) {
         leastCount: opts.leastCount,
         lc: opts.leastCount,
         rods: opts.rods,
-      }) || { type: "TWO_COLUMN_RODS", points: [] }
+      }) || { type: "DEPTH_MICROMETER_D12", micPoints: [], extPoints: [] }
     );
   }
   else if (isAngularRow(opts)) {

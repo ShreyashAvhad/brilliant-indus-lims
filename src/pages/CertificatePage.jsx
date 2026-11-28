@@ -13,7 +13,7 @@ import CertificateFooter from "../components/CertificateFooter";
 import { generateResultTableData } from "../utils/calculations";
 import { getCertificateProfile } from "../utils/certificateProfile";
 import { normalizeMatchPayload, primaryMaster } from "../utils/mappedMasters";
-import { pickCmc, inferElectroTemplate, persistElectroResultUsed, overrideFetchedUucTemplate, r14UnitDefaults } from "../utils/readings";
+import { pickCmc, inferElectroTemplate, persistElectroResultUsed, overrideFetchedUucTemplate, r14UnitDefaults, isThermalCertificate, isMultimeterCertificate, MULTIMETER_STANDARD_EQUIPMENT, isLowResistanceCertificate, lowResistanceMasters } from "../utils/readings";
 import { coercePressureUnit } from "../utils/pressureUnits";
 
 const initialForm = {
@@ -96,8 +96,8 @@ export default function CertificatePage() {
       const res = await axios.get("/api/match-master", {
         params: {
           uuc_id: uucId,
-          rangeMax: form.rangeMax || undefined,
-          rangeMin: form.rangeMin || undefined,
+          rangeMax: form.rangeMax === "" || form.rangeMax == null ? undefined : form.rangeMax,
+          rangeMin: form.rangeMin === "" || form.rangeMin == null ? undefined : form.rangeMin,
         },
       });
       const payload = normalizeMatchPayload(res.data);
@@ -220,14 +220,53 @@ export default function CertificatePage() {
           setForm={setForm}
           onSearchMaster={handleSearchMaster}
         />
-        <StaticFields profile={profile} />
-        <StandardEquipment masters={masters} />
+        <StaticFields
+          profile={profile}
+          source={{
+            instrumentId: form.instrumentId,
+            uuc_id: uucData?.id,
+            rangeMin: form.rangeMin,
+            rangeMax: form.rangeMax,
+          }}
+        />
+        <StandardEquipment
+          masters={
+            isLowResistanceCertificate({
+              instrumentId: form.instrumentId,
+              uuc_id: uucData?.id,
+              template: form.template,
+              result_used: form.result_used,
+              readings: calibrationData,
+              calibrationData,
+              customPoints: form.customPoints,
+            })
+              ? lowResistanceMasters({
+                  readings: calibrationData,
+                  calibrationData,
+                  customPoints: form.customPoints,
+                })
+              : isMultimeterCertificate({
+              instrumentId: form.instrumentId,
+              uuc_id: uucData?.id,
+              template: form.template,
+              result_used: form.result_used,
+            })
+              ? MULTIMETER_STANDARD_EQUIPMENT
+              : masters
+          }
+        />
         <CalibrationTable
           data={calibrationData}
           profile={profile}
           uucData={{ ...(uucData || {}), ...form }}
         />
-        <CertificateFooter conversionNote={profile.conversionNote} />
+        <CertificateFooter
+          conversionNote={profile.conversionNote}
+          its90={isThermalCertificate({
+            instrumentId: form.instrumentId,
+            uuc_id: uucData?.id,
+          })}
+        />
       </Box>
     </Container>
   );

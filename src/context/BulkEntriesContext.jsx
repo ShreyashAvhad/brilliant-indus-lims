@@ -1,12 +1,14 @@
-import React, { createContext, useContext, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import axios from "axios";
+import { BulkEntriesContext } from "../hooks/useBulkEntries";
 import {
   isRowEmpty,
   makeEmptyRow,
   makeInitialParentRows,
 } from "../utils/emptyBulkRow";
 import { mapInstrumentsToMockRows } from "../utils/stressTestData";
+import { buildQaInjectRows } from "../utils/qaInjectData";
 import { normalizeMatchPayload } from "../utils/mappedMasters";
 import {
   generateAutomatedReadings,
@@ -15,6 +17,7 @@ import {
   isR09Readings,
   isElectroReadings,
   inferElectroTemplate,
+  electroInstrumentKind,
   normalizeElectroUnit,
   preserveManualElectroCustomPoints,
   isR12Readings,
@@ -26,6 +29,9 @@ import {
   isAngularReadings,
   isD09Readings,
   isRodReadings,
+  isD12Readings,
+  isGaugeP01Readings,
+  isTransmitterReadings,
   isD17Readings,
   isTapeReadings,
   isD25Readings,
@@ -38,20 +44,20 @@ import {
   isD19Readings,
   isD31Readings,
   isD32Readings,
+  isD41Readings,
+  isD27Readings,
+  isD37Readings,
   persistElectroResultUsed,
   overrideFetchedUucTemplate,
 } from "../utils/readings";
 import { coercePressureUnit } from "../utils/pressureUnits";
 import { ACCURACY_OPTIONS } from "../utils/accuracyOptions";
 
-const BulkEntriesContext = createContext(null);
-
-export function useBulkEntries() {
-  const ctx = useContext(BulkEntriesContext);
-  if (!ctx) {
-    throw new Error("useBulkEntries must be used within BulkEntriesProvider");
+function keepSieveUnit(row) {
+  if (!row || !/U-D37(?!\d)/i.test(`${row.instrumentId || ""} ${row.uuc_id || ""}`)) {
+    return false;
   }
-  return ctx;
+  return row.unit === "mm" || row.unit === "µm";
 }
 
 export default function BulkEntriesProvider() {
@@ -91,6 +97,7 @@ export default function BulkEntriesProvider() {
     "range_max_len",
     "lc",
     "lc_len",
+    "unit",
     "accuracy",
     "pointCount",
     "instrumentId",
@@ -133,7 +140,7 @@ export default function BulkEntriesProvider() {
       return rhFilled && tempFilled;
     }
     if (isElectroReadings(readings)) return true;
-    if (isR12Readings(readings) || isR14Readings(readings) || isR15Readings(readings) || isTachometerReadings(readings) || isVernierReadings(readings) || isDimensionalUmReadings(readings) || isAngularReadings(readings) || isD09Readings(readings) || isRodReadings(readings) || isD17Readings(readings) || isTapeReadings(readings) || isD25Readings(readings) || isUtgReadings(readings) || isD42Readings(readings) || isD18Readings(readings) || isD20Readings(readings) || isD21Readings(readings) || isD22Readings(readings) || isD19Readings(readings) || isD31Readings(readings) || isD32Readings(readings)) return true;
+    if (isR12Readings(readings) || isR14Readings(readings) || isR15Readings(readings) || isTachometerReadings(readings) || isVernierReadings(readings) || isDimensionalUmReadings(readings) || isAngularReadings(readings) || isD09Readings(readings) || isRodReadings(readings) || isD12Readings(readings) || isGaugeP01Readings(readings) || isTransmitterReadings(readings) || isD17Readings(readings) || isTapeReadings(readings) || isD25Readings(readings) || isUtgReadings(readings) || isD42Readings(readings) || isD18Readings(readings) || isD20Readings(readings) || isD21Readings(readings) || isD22Readings(readings) || isD19Readings(readings) || isD31Readings(readings) || isD32Readings(readings) || isD41Readings(readings) || isD27Readings(readings) || isD37Readings(readings)) return true;
     if (!Array.isArray(readings)) {
       return Boolean(readings?.points && readings.points.length > 0);
     }
@@ -192,6 +199,24 @@ export default function BulkEntriesProvider() {
     });
   };
 
+  const handleLocationChange = (index, newValue) => {
+    setRows((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const nextRows = prev.map((row) => ({ ...row }));
+      const oldValue = nextRows[index].location || "";
+      nextRows[index].location = newValue;
+      for (let i = index + 1; i < nextRows.length; i += 1) {
+        if (!nextRows[i].location || nextRows[i].location === oldValue) {
+          nextRows[i].location = newValue;
+        } else {
+          break;
+        }
+      }
+      rowsRef.current = nextRows;
+      return nextRows;
+    });
+  };
+
   const regenerateRowReadings = (key) => {
     setRows((prev) =>
       prev.map((r) => {
@@ -202,28 +227,54 @@ export default function BulkEntriesProvider() {
     );
   };
 
+  const removeElectroCustomPoint = (key, pointIndex) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.key !== key) return r;
+        const customPoints = preserveManualElectroCustomPoints(r.customPoints).filter(
+          (_, index) => index !== pointIndex,
+        );
+        const next = { ...r, customPoints };
+        return {
+          ...next,
+          readings: generateAutomatedReadings(next) || next.readings,
+        };
+      }),
+    );
+  };
+
   const addElectroCustomPoint = (key, newPoint) => {
     setRows((prev) =>
       prev.map((r) => {
         if (r.key !== key) return r;
         const value = Number(newPoint?.value);
-        if (!Number.isFinite(value)) return r;
+        const isLowOhm = electroInstrumentKind(r) === "low-resistance";
+        const lc = String(newPoint?.lc ?? "").trim();
+        if (!Number.isFinite(value) || (!isLowOhm && !lc)) return r;
         const template = inferElectroTemplate(r) || r.template;
         const customPoints = preserveManualElectroCustomPoints([
           ...(Array.isArray(r.customPoints) ? r.customPoints : []),
         ]);
-        const alreadyAdded = customPoints.some(
+        const existingIndex = customPoints.findIndex(
           (point) =>
             point.parameter === newPoint.parameter &&
             normalizeElectroUnit(point.unit) ===
               normalizeElectroUnit(newPoint.unit) &&
             Number(point.value) === value,
         );
-        if (!alreadyAdded) {
+        if (existingIndex >= 0) {
+          customPoints[existingIndex] = {
+            ...customPoints[existingIndex],
+            lc,
+            valueText: String(newPoint.valueText ?? newPoint.value ?? "").trim(),
+          };
+        } else {
           customPoints.push({
             parameter: newPoint.parameter,
             unit: newPoint.unit,
             value,
+            valueText: String(newPoint.valueText ?? newPoint.value ?? "").trim(),
+            lc,
           });
         }
         const next = { ...r, template, customPoints };
@@ -263,13 +314,26 @@ export default function BulkEntriesProvider() {
           rowsRef.current.find((r) => r.key === key) || {},
           fetched,
         );
+      const current = rowsRef.current.find((r) => r.key === key) || {};
+      const fetchedKind = electroInstrumentKind({
+        instrumentId: fetched.id || typed,
+        uuc_id: fetched.id || typed,
+        template,
+      });
+      const existingDesc = String(current.descriptionOfUUC || "");
+      const isVoltOrAmp = fetchedKind === "voltmeter" || fetchedKind === "ammeter";
+      const keepNamed = /^(?:(?:AC|DC) (?:Voltmeter|Ammeter)|Voltmeter \((?:AC|DC)\)|Ammeter \((?:AC|DC)\))$/.test(existingDesc);
       patchRow(key, {
         instrumentId: fetched.id || typed,
         lastResolvedInstrumentId: fetched.id || typed,
-        descriptionOfUUC: fetched.description,
+        descriptionOfUUC: isVoltOrAmp
+          ? (keepNamed ? existingDesc : "")
+          : fetched.description,
         lastResolvedDescription: fetched.description,
-        uucSubType: fetched.sub_type,
-        unit: coercePressureUnit(fetched.unit) || fetched.unit || "",
+        uucSubType: isVoltOrAmp ? "" : (fetched.sub_type || ""),
+        ...(keepSieveUnit(current)
+          ? {}
+          : { unit: coercePressureUnit(fetched.unit) || fetched.unit || "" }),
         masterUnit: fetched.master_unit || "",
         discipline: fetched.discipline || "",
         method: fetched.method || "",
@@ -329,8 +393,8 @@ export default function BulkEntriesProvider() {
         params: {
           uuc_id: id,
           // Both ends are needed so a compound range resolves to a master per side.
-          rangeMin: range.rangeMin || undefined,
-          rangeMax: range.rangeMax || undefined,
+          rangeMin: range.rangeMin === "" || range.rangeMin == null ? undefined : range.rangeMin,
+          rangeMax: range.rangeMax === "" || range.rangeMax == null ? undefined : range.rangeMax,
         },
       });
       if (matchTokensRef.current[key] !== token) return;
@@ -367,7 +431,7 @@ export default function BulkEntriesProvider() {
         ...(Array.isArray(uuc?.cmc_bands) && uuc.cmc_bands.length
           ? { cmc_bands: uuc.cmc_bands }
           : {}),
-        ...(uuc?.unit ? { unit: coercePressureUnit(uuc.unit) || uuc.unit } : {}),
+        ...(uuc?.unit && !keepSieveUnit(current) ? { unit: coercePressureUnit(uuc.unit) || uuc.unit } : {}),
         ...(uuc?.master_unit ? { masterUnit: uuc.master_unit } : {}),
         ...(uuc?.discipline ? { discipline: uuc.discipline } : {}),
         ...(uuc?.method ? { method: uuc.method } : {}),
@@ -573,12 +637,23 @@ export default function BulkEntriesProvider() {
     return { ok: true, count: mapped.length };
   };
 
+  const injectQaCategory = (category) => {
+    const built = buildQaInjectRows(category);
+    if (!built) return { ok: false, pending: true };
+    const mapped = built.map((row) => applyGeneratedReadings(row, { force: true }));
+    setRows(withTrailingEmpty(mapped));
+    return { ok: true, count: mapped.length };
+  };
+
   const value = {
     company,
     setCompany,
     rows,
+    setRows,
     patchRow,
+    handleLocationChange,
     addElectroCustomPoint,
+    removeElectroCustomPoint,
     handleInstrumentBlur,
     handleRangeBlur,
     handleReadingInputsBlur,
@@ -587,6 +662,7 @@ export default function BulkEntriesProvider() {
     handleAddRow,
     handleDeleteRow,
     loadStressTestRows,
+    injectQaCategory,
   };
 
   return (
