@@ -7,8 +7,6 @@ import {
   makeEmptyRow,
   makeInitialParentRows,
 } from "../utils/emptyBulkRow";
-import { mapInstrumentsToMockRows } from "../utils/stressTestData";
-import { buildQaInjectRows } from "../utils/qaInjectData";
 import { normalizeMatchPayload } from "../utils/mappedMasters";
 import {
   generateAutomatedReadings,
@@ -59,6 +57,7 @@ import {
   loadSavedSession,
   saveSession,
   sessionHasContent,
+  filledRowCount,
 } from "../utils/jobSerialization";
 
 function keepSieveUnit(row) {
@@ -70,18 +69,23 @@ function keepSieveUnit(row) {
 
 export default function BulkEntriesProvider() {
   // Restore the last autosaved bulk session (if any) once, on first mount.
-  const [restored, setRestored] = useState(() => {
+  // A session with only a company picked is restored silently; the "Restored
+  // your job" notice is only worth showing when instrument rows came back.
+  const [initialSession] = useState(() => {
     const saved = loadSavedSession();
     return saved && saved.rows && sessionHasContent(saved) ? saved : null;
   });
+  const [restored, setRestored] = useState(() =>
+    initialSession && filledRowCount(initialSession.rows) > 0 ? initialSession : null,
+  );
   const [company, setCompany] = useState(
-    () => restored?.company || { id: "", name: "", address: "" },
+    () => initialSession?.company || { id: "", name: "", address: "" },
   );
   const [batchDetails, setBatchDetails] = useState(
-    () => restored?.batchDetails || EMPTY_BATCH_DETAILS,
+    () => initialSession?.batchDetails || EMPTY_BATCH_DETAILS,
   );
-  const [rows, setRows] = useState(() => restored?.rows || makeInitialParentRows());
-  const [lastSavedAt, setLastSavedAt] = useState(restored?.savedAt || null);
+  const [rows, setRows] = useState(() => initialSession?.rows || makeInitialParentRows());
+  const [lastSavedAt, setLastSavedAt] = useState(initialSession?.savedAt || null);
 
   // Debounced autosave to localStorage so a refresh or closed tab never loses work.
   useEffect(() => {
@@ -665,6 +669,8 @@ export default function BulkEntriesProvider() {
   };
 
   const loadStressTestRows = async () => {
+    if (!import.meta.env.DEV) return { ok: false, error: "Stress test is only available in development." };
+    const { mapInstrumentsToMockRows } = await import("../utils/stressTestData");
     let list = [];
     try {
       const res = await axios.get("/api/instruments");
@@ -688,7 +694,9 @@ export default function BulkEntriesProvider() {
     return { ok: true, count: mapped.length };
   };
 
-  const injectQaCategory = (category) => {
+  const injectQaCategory = async (category) => {
+    if (!import.meta.env.DEV) return { ok: false };
+    const { buildQaInjectRows } = await import("../utils/qaInjectData");
     const built = buildQaInjectRows(category);
     if (!built) return { ok: false, pending: true };
     const mapped = built.map((row) => applyGeneratedReadings(row, { force: true }));

@@ -6,15 +6,8 @@ const [MICRO_OHM, MILLI_OHM, OHM, KILO_OHM, MEGA_OHM, GIGA_OHM] = LOW_OHM_UNITS;
 const AC_CURRENT = "AC CURRENT(50 Hz)";
 const AC_VOLTAGE = "AC VOLTAGE (50 Hz)";
 
-export const QA_INJECT_CATEGORIES = [
-  "Acceleration",
-  "Electrotechnical",
-  "Temperature",
-  "Pressure",
-  "Dimension 01",
-  "Dimension 02",
-  "Dimension 03",
-];
+import { QA_INJECT_CATEGORIES } from "./qaInjectCategories";
+export { QA_INJECT_CATEGORIES };
 
 const ACCELERATION_CASES = [
   { uuc_id: "A-01", description: "Centrifuge", range_min: "100", range_max: "4000", unit: "RPM", lc: "1", scope_min: 100, scope_max: 4000 },

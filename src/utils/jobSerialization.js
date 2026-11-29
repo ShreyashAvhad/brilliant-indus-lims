@@ -27,8 +27,25 @@ const TRANSIENT_FLAGS = {
   copyError: null,
 };
 
+export const JOB_FILE_FORMAT = "bil-bulk-job";
+export const JOB_FILE_VERSION = 1;
+
+const LEGACY_JOB_KEYS = ["companyId", "companyName", "startingCertNo", "startingUlrNo", "letterDtd", "srfNo"];
+
+// True only for a job file this app saved: either tagged with JOB_FILE_FORMAT,
+// or the older untagged shape (company/batch keys + a rows array of objects).
+export function isJobFile(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  if (!Array.isArray(data.rows)) return false;
+  if (!data.rows.every((row) => row && typeof row === "object" && !Array.isArray(row))) return false;
+  if (data.format === JOB_FILE_FORMAT) return true;
+  return LEGACY_JOB_KEYS.some((key) => Object.prototype.hasOwnProperty.call(data, key));
+}
+
 export function serializeJob({ company, batchDetails, rows }) {
   return {
+    format: JOB_FILE_FORMAT,
+    version: JOB_FILE_VERSION,
     companyId: company?.id || "",
     companyName: company?.name || "",
     address: company?.address || "",
@@ -116,6 +133,10 @@ export function clearSavedSession() {
   } catch {
     // ignore
   }
+}
+
+export function filledRowCount(rows) {
+  return (rows || []).filter((row) => !isRowEmpty(row)).length;
 }
 
 export function sessionHasContent({ company, rows }) {

@@ -17,14 +17,12 @@ import {
   Divider,
 } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
 import BusinessOutlinedIcon from "@mui/icons-material/BusinessOutlined";
 import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
 import PrecisionManufacturingOutlinedIcon from "@mui/icons-material/PrecisionManufacturingOutlined";
 
 const NAV_ITEMS = [
-  { to: "/", label: "Certificate", Icon: DescriptionOutlinedIcon, end: true },
   { to: "/bulk", label: "Bulk entries", Icon: TableChartOutlinedIcon },
   { to: "/lookup/companies", label: "Companies", Icon: BusinessOutlinedIcon },
   { to: "/lookup/instruments", label: "UUC instruments", Icon: SpeedOutlinedIcon },

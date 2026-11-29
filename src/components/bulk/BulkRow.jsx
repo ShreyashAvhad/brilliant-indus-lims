@@ -14,6 +14,10 @@ import {
 } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
+import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutlineOutlined";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
+import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { ACCURACY_OPTIONS } from "../../utils/accuracyOptions";
 import { mappedMasters } from "../../utils/mappedMasters";
@@ -151,9 +155,16 @@ function handleGridKeyDown(event) {
     document.querySelector(`[data-bulk-grid="1"][data-row="${row}"][data-col="${col}"]`);
 
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    const nextRow = event.key === "ArrowUp" ? rowIndex - 1 : rowIndex + 1;
-    if (nextRow < 0) return;
-    focusGridCell(find(nextRow, colIndex));
+    // Keep stepping until a cell is found so rows hidden by the "only rows
+    // needing attention" filter (not rendered) are skipped.
+    const stepRow = event.key === "ArrowUp" ? -1 : 1;
+    for (let n = 1, nextRow = rowIndex + stepRow; n <= 1000 && nextRow >= 0; n += 1, nextRow += stepRow) {
+      const target = find(nextRow, colIndex);
+      if (target) {
+        focusGridCell(target);
+        return;
+      }
+    }
     return;
   }
 
@@ -424,6 +435,26 @@ function ElectroRangeStack({ row, patchRow, side, onBlur, rowIndex }) {
   );
 }
 
+const STATUS_ICONS = {
+  ready: { Icon: CheckCircleOutlineIcon, color: "success.main" },
+  warning: { Icon: WarningAmberIcon, color: "warning.main" },
+  error: { Icon: ErrorOutlineIcon, color: "error.main" },
+  pending: { Icon: HourglassEmptyIcon, color: "text.disabled" },
+};
+
+// Non-focusable on purpose: the grid navigates by data-row/data-col cells.
+function RowStatusIcon({ level, text }) {
+  const entry = STATUS_ICONS[level];
+  if (!entry) return null;
+  const label = text || (level === "ready" ? "Ready" : level);
+  const { Icon, color } = entry;
+  return (
+    <Tooltip title={label} describeChild>
+      <Icon role="img" aria-label={label} sx={{ fontSize: 16, color, display: "block", mx: "auto", mt: 0.25 }} />
+    </Tooltip>
+  );
+}
+
 function MasterChip({ master, index, calDate }) {
   const expired = isMasterExpired(master, calDate);
   const title = [
@@ -493,6 +524,8 @@ function BulkRow({
   onRowFocus,
   suggestedCopyRow,
   hasWarning = false,
+  statusLevel = "",
+  statusText = "",
 }) {
   const notify = useNotify();
   const pickedIdRef = useRef("");
@@ -1210,6 +1243,7 @@ function BulkRow({
     <TableRow
       hover
       className="bil-fade"
+      data-bulk-row={index}
       style={{ animationDelay: `${Math.min(index, 12) * 18}ms` }}
       onFocus={() => onRowFocus?.(index)}
       onKeyDownCapture={handleGridKeyDown}
@@ -1235,6 +1269,7 @@ function BulkRow({
         >
           {index + 1}
         </span>
+        <RowStatusIcon level={statusLevel} text={statusText} />
       </TableCell>
 
       <TableCell sx={{ ...cellSx, ...stickyCellSx("desc", stickyBg) }}>
@@ -1543,5 +1578,5 @@ function BulkRow({
 }
 
 // Memoised: the bulk grid passes stable handlers, so a row only re-renders when
-// its own row object, index, warning flag or copy suggestion changes.
+// its own row object, index, warning flag, status or copy suggestion changes.
 export default memo(BulkRow);

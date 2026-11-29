@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
 import { describe, expect, it } from "vitest";
 import { makeEmptyRow, isRowEmpty } from "./emptyBulkRow";
-import { deserializeJob, serializeJob, sessionHasContent } from "./jobSerialization";
+import { deserializeJob, filledRowCount, isJobFile, serializeJob, sessionHasContent } from "./jobSerialization";
 
 const READINGS = {
   ascending: [0, 2.5, 5.0012, 7.4999, 10],
@@ -104,5 +104,33 @@ describe("sessionHasContent", () => {
   it("is true with a company or any filled row", () => {
     expect(sessionHasContent({ company, rows: [] })).toBe(true);
     expect(sessionHasContent({ company: { id: "" }, rows: [makeEmptyRow(0), filledRow(1)] })).toBe(true);
+  });
+});
+
+describe("isJobFile", () => {
+  it("accepts a freshly serialized job", () => {
+    const job = serializeJob({ company: { id: "C102" }, batchDetails: {}, rows: [filledRow(0)] });
+    expect(job.format).toBe("bil-bulk-job");
+    expect(isJobFile(JSON.parse(JSON.stringify(job)))).toBe(true);
+  });
+
+  it("accepts older untagged job files", () => {
+    expect(isJobFile({ companyId: "C102", companyName: "X", rows: [] })).toBe(true);
+  });
+
+  it("rejects JSON that isn't a job file", () => {
+    expect(isJobFile(null)).toBe(false);
+    expect(isJobFile([])).toBe(false);
+    expect(isJobFile({ name: "package", version: "1.0.0" })).toBe(false);
+    expect(isJobFile({ rows: [] })).toBe(false);
+    expect(isJobFile({ companyId: "C1", rows: "nope" })).toBe(false);
+    expect(isJobFile({ companyId: "C1", rows: [1, 2] })).toBe(false);
+  });
+});
+
+describe("filledRowCount", () => {
+  it("counts only rows with content", () => {
+    expect(filledRowCount([makeEmptyRow(0), filledRow(1), filledRow(2), makeEmptyRow(3)])).toBe(2);
+    expect(filledRowCount(undefined)).toBe(0);
   });
 });

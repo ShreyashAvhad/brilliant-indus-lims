@@ -48,13 +48,17 @@ import NewCompanyDialog from "../components/bulk/NewCompanyDialog";
 import NewInstrumentDialog from "../components/bulk/NewInstrumentDialog";
 import NewMasterDialog from "../components/bulk/NewMasterDialog";
 import { isRowEmpty } from "../utils/emptyBulkRow";
-import { serializeJob, deserializeJob } from "../utils/jobSerialization";
+import { serializeJob, deserializeJob, isJobFile, filledRowCount } from "../utils/jobSerialization";
 import { useNotify } from "../context/NotifyContext";
 import { useBulkEntries } from "../hooks/useBulkEntries";
 import { buildBulkCertificates } from "../utils/buildBulkCertificates";
 import { collectBulkRangeWarnings } from "../utils/bulkRangeWarnings";
+import { Switch, FormControlLabel } from "@mui/material";
+import { rowStatus, collectOverdueMasterWarnings } from "../utils/rowStatus";
 import { incrementStringNumber } from "../utils/incrementStringNumber";
-import { QA_INJECT_CATEGORIES } from "../utils/qaInjectData";
+import { QA_INJECT_CATEGORIES } from "../utils/qaInjectCategories";
+import dayjs from "dayjs";
+import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import AnimatedCount from "../components/common/AnimatedCount";
 import CollapseAlert from "../components/common/CollapseAlert";
 
@@ -63,6 +67,7 @@ const SAVE_SHORTCUT =
     ? "⌘S"
     : "Ctrl+S";
 import { loadPdfRuntime } from "../pdf/pdfRuntime";
+import { batchFileBase, certificateFileName } from "../utils/pdfFileNames";
 
 const COLUMN_HEADERS = [
   "Sr. No",
@@ -182,6 +187,8 @@ export default function BulkCalibrationPage() {
   const [submitAlert, setSubmitAlert] = useState(null);
   const [pdfUrl, setPdfUrl] = useState(null);
   const [hasPreview, setHasPreview] = useState(false);
+  const [generatedParts, setGeneratedParts] = useState([]);
+  const [zipping, setZipping] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const previewUrlRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -249,6 +256,14 @@ export default function BulkCalibrationPage() {
     reader.onload = (e) => {
       try {
         const importedData = JSON.parse(e.target.result);
+        if (!isJobFile(importedData)) {
+          event.target.value = null;
+          notify(
+            `"${file.name}" isn't a job file saved by this app. Nothing was changed.`,
+            "error",
+          );
+          return;
+        }
         const loaded = deserializeJob(importedData);
         setCompany(loaded.company);
         setBatchDetails(loaded.batchDetails);
@@ -259,14 +274,14 @@ export default function BulkCalibrationPage() {
       } catch (error) {
         console.error("Failed to parse Job File:", error);
         event.target.value = null;
-        notify("That file isn't a valid job file.", "error");
+        notify(`"${file.name}" couldn't be read as a job file. Nothing was changed.`, "error");
       }
     };
     reader.readAsText(file);
   };
 
-  const handleBulkInject = (category) => {
-    const result = injectQaCategory(category);
+  const handleBulkInject = async (category) => {
+    const result = await injectQaCategory(category);
     if (!result?.ok) {
       notify(`Test data for ${category} coming soon.`, "info");
       return;
@@ -308,7 +323,12 @@ export default function BulkCalibrationPage() {
       const blob = await runWithLimit(pdfGate.current, () =>
         pdf(<SingleCertificateDocument cert={cert} />).toBlob(),
       );
-      pdfCache.current.set(row.key, { hash, blob });
+      pdfCache.current.set(row.key, {
+        hash,
+        blob,
+        certificateNo: cert.certificateNo,
+        uucId: row.uuc_id || row.instrumentId || "",
+      });
     })();
     renderJobs.current.set(row.key, job);
     try {
@@ -380,6 +400,7 @@ export default function BulkCalibrationPage() {
         ),
       );
       let produced = 0;
+      const parts = [];
       for (const i of indexes) {
         const row = currentRows?.[i];
         const cached = hasRowKey(row) ? pdfCache.current.get(row.key) : null;
@@ -392,6 +413,7 @@ export default function BulkCalibrationPage() {
         const pages = await merged.copyPages(partDoc, partDoc.getPageIndices());
         pages.forEach((page) => merged.addPage(page));
         produced += 1;
+        parts.push({ blob: cached.blob, certificateNo: cached.certificateNo, uucId: cached.uucId });
       }
       if (!produced) {
         throw new Error(skipped[0] || "No rows were complete enough to generate certificates.");
@@ -407,6 +429,7 @@ export default function BulkCalibrationPage() {
       previewUrlRef.current = url;
       setIsClosing(false);
       setPdfUrl(url);
+      setGeneratedParts(parts);
       setHasPreview(true);
       if (skipped.length) {
         setSubmitAlert({
@@ -428,7 +451,14 @@ export default function BulkCalibrationPage() {
   };
 
   const handleSubmit = () => {
-    const review = collectBulkRangeWarnings(rows);
+    const rangeReviewResult = collectBulkRangeWarnings(rows);
+    const overdueReview = collectOverdueMasterWarnings(rows);
+    const review = {
+      warnings: [...rangeReviewResult.warnings, ...overdueReview.warnings],
+      problemIndices: [
+        ...new Set([...rangeReviewResult.problemIndices, ...overdueReview.problemIndices]),
+      ].sort((a, b) => a - b),
+    };
     if (review.warnings.length) {
       setRangeReview(review);
       return;
@@ -448,8 +478,38 @@ export default function BulkCalibrationPage() {
     generateCertificates();
   };
 
+  const downloadBase = () =>
+    batchFileBase({
+      companyName: company?.name,
+      companyId: company?.id,
+      date: batchDetails?.dateOfIssue,
+    });
+
+  const handleDownloadZip = async () => {
+    if (!generatedParts.length || zipping) return;
+    setZipping(true);
+    try {
+      const { default: JSZip } = await import("jszip");
+      const zip = new JSZip();
+      const used = new Set();
+      generatedParts.forEach((part) => {
+        zip.file(certificateFileName(part, used), part.blob);
+      });
+      const zipBlob = await zip.generateAsync({ type: "blob" });
+      const zipName = `${downloadBase()}.zip`;
+      saveAs(zipBlob, zipName);
+      notify(`Saved ${generatedParts.length} certificate PDF(s) in ${zipName}`, "success");
+    } catch (error) {
+      console.error("Failed to build ZIP:", error);
+      notify("Couldn't create the ZIP file. Try again.", "error");
+    } finally {
+      setZipping(false);
+    }
+  };
+
   const handleBackToEdit = () => {
     const url = previewUrlRef.current;
+    setGeneratedParts([]);
     setIsClosing(true);
     setTimeout(() => {
       setHasPreview(false);
@@ -467,12 +527,83 @@ export default function BulkCalibrationPage() {
   const showPreview = hasPreview && !isClosing;
 
   const filledRows = rows.filter((row) => !isRowEmpty(row));
+  const restoredNotice = (() => {
+    if (!restoredSession) return "";
+    const count = filledRowCount(restoredSession.rows);
+    const saved = restoredSession.savedAt ? dayjs(restoredSession.savedAt) : null;
+    let when = "";
+    if (saved?.isValid()) {
+      when = saved.isSame(dayjs(), "day")
+        ? ` today at ${saved.format("HH:mm")}`
+        : saved.isSame(dayjs().subtract(1, "day"), "day")
+          ? ` yesterday at ${saved.format("HH:mm")}`
+          : ` on ${saved.format("DD/MM/YYYY HH:mm")}`;
+    }
+    const who = restoredSession.company?.name ? ` for ${restoredSession.company.name}` : "";
+    return `Picked up where you left off: ${count} instrument ${count === 1 ? "row" : "rows"}${who}, last saved${when}. Check the starting Cert/ULR numbers and dates before generating.`;
+  })();
   const matchedCount = filledRows.filter(
     (row) => Array.isArray(row.masters) && row.masters.length > 0,
   ).length;
-  const attentionCount = filledRows.filter(
-    (row) => row.instrumentError || row.masterError,
-  ).length;
+  // Per-row status, cached by row object so unchanged rows aren't recomputed.
+  const statusCacheRef = useRef(new WeakMap());
+  const statuses = useMemo(() => {
+    const cache = statusCacheRef.current;
+    return rows.map((row) => {
+      if (!row || typeof row !== "object") return { level: "empty", messages: [], text: "" };
+      let entry = cache.get(row);
+      if (!entry) {
+        const status = rowStatus(row);
+        entry = { ...status, text: status.messages.join(" · ") };
+        cache.set(row, entry);
+      }
+      return entry;
+    });
+  }, [rows]);
+  const readyCount = useMemo(
+    () => statuses.filter((status) => status.level === "ready").length,
+    [statuses],
+  );
+  const attentionCount = useMemo(
+    () => statuses.filter((status) => status.level === "error" || status.level === "warning").length,
+    [statuses],
+  );
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  // Rows shown while the filter is on stay visible once shown, so fixing a row
+  // while typing in it doesn't make it vanish from under the cursor.
+  const shownProblemKeysRef = useRef(new Set());
+  const toggleOnlyProblems = () => {
+    shownProblemKeysRef.current = new Set();
+    setOnlyProblems((value) => !value);
+  };
+  const isRowVisible = (row, index) => {
+    if (!onlyProblems) return true;
+    const level = statuses[index]?.level;
+    if (level === "error" || level === "warning") {
+      shownProblemKeysRef.current.add(row.key);
+      return true;
+    }
+    return shownProblemKeysRef.current.has(row.key);
+  };
+  const jumpToNextProblem = () => {
+    const total = rows.length;
+    if (!total) return;
+    const start = activeRowRef.current ?? -1;
+    for (let step = 1; step <= total; step += 1) {
+      const target = (((start + step) % total) + total) % total;
+      const level = statuses[target]?.level;
+      if (level !== "error" && level !== "warning") continue;
+      const element = document.querySelector(`[data-bulk-row="${target}"]`);
+      if (!element) continue;
+      element.scrollIntoView({ block: "center", behavior: "smooth" });
+      const input =
+        element.querySelector(
+          'input[data-bulk-grid="1"]:not(:disabled), select[data-bulk-grid="1"]:not(:disabled)',
+        ) || element.querySelector("input:not(:disabled):not([type='hidden'])");
+      input?.focus({ preventScroll: true });
+      return;
+    }
+  };
   const readyToGenerate = Boolean(company?.id && company?.name) && filledRows.length > 0;
   const savedLabel = lastSavedAt
     ? `Autosaved ${new Date(lastSavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
@@ -654,12 +785,7 @@ export default function BulkCalibrationPage() {
                 </Stack>
               }
             >
-              Restored your unsaved job
-              {restoredSession?.savedAt
-                ? ` from ${new Date(restoredSession.savedAt).toLocaleString()}`
-                : ""}
-              {restoredSession?.company?.name ? ` for ${restoredSession.company.name}` : ""}.
-              Check the starting Cert/ULR numbers and dates before generating.
+              {restoredNotice}
           </CollapseAlert>
           <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
             <Typography variant="overline" color="text.secondary" sx={{ display: "block", lineHeight: 1.5, mb: 1 }}>
@@ -692,23 +818,13 @@ export default function BulkCalibrationPage() {
                 />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-                <Box sx={{ display: "flex", flexDirection: "column" }}>
-                  <Typography
-                    component="label"
-                    htmlFor="batch-date-of-issue"
-                    sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary", mb: 0.5 }}
-                  >
-                    Date of Issue
-                  </Typography>
-                  <TextField
-                    id="batch-date-of-issue"
-                    type="date"
-                    value={batchDetails.dateOfIssue}
-                    onChange={patchBatchDetails("dateOfIssue")}
-                    size="small"
-                    fullWidth
-                  />
-                </Box>
+                <DatePicker
+                label="Date of Issue"
+                format="DD/MM/YYYY"
+                value={batchDetails.dateOfIssue ? dayjs(batchDetails.dateOfIssue) : null}
+                onChange={(d) => setBatchDetails((prev) => ({ ...prev, dateOfIssue: d && d.isValid() ? d.format("YYYY-MM-DD") : "" }))}
+                slotProps={{ textField: { size: "small", fullWidth: true } }}
+              />
               </Grid>
             </Grid>
             <Stack
@@ -717,34 +833,16 @@ export default function BulkCalibrationPage() {
               useFlexGap
               sx={{ alignItems: { xs: "stretch", sm: "flex-end" }, flexWrap: { sm: "wrap", md: "nowrap" }, mt: 2 }}
             >
-              <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 160 }}>
-                <Typography
-                  component="label"
-                  htmlFor="batch-letter-date"
-                  sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary", mb: 0.5 }}
-                >
-                  Letter Dated
-                </Typography>
+              <Box sx={{ flex: 1, minWidth: 160 }}><DatePicker
+                label="Letter Dated"
+                format="DD/MM/YYYY"
+                value={batchDetails.letterDate ? dayjs(batchDetails.letterDate) : null}
+                onChange={(d) => setBatchDetails((prev) => ({ ...prev, letterDate: d && d.isValid() ? d.format("YYYY-MM-DD") : "" }))}
+                slotProps={{ textField: { size: "small", fullWidth: true } }}
+              /></Box>
+              <Box sx={{ flex: 1, minWidth: 160 }}>
                 <TextField
-                  id="batch-letter-date"
-                  type="date"
-                  value={batchDetails.letterDate}
-                  onChange={patchBatchDetails("letterDate")}
-                  size="small"
-                  fullWidth
-                />
-              </Box>
-              <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 160 }}>
-                <Typography
-                  component="label"
-                  htmlFor="batch-srf-no"
-                  sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary", mb: 0.5 }}
-                >
-                  SRF No.
-                </Typography>
-                <TextField
-                  id="batch-srf-no"
-                  type="text"
+                  label="SRF No."
                   placeholder="e.g., 26/08-213"
                   value={batchDetails.srfNo}
                   onChange={patchBatchDetails("srfNo")}
@@ -752,23 +850,13 @@ export default function BulkCalibrationPage() {
                   fullWidth
                 />
               </Box>
-              <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 160 }}>
-                <Typography
-                  component="label"
-                  htmlFor="batch-srf-date"
-                  sx={{ fontSize: 12, fontWeight: 600, color: "text.secondary", mb: 0.5 }}
-                >
-                  SRF Dated
-                </Typography>
-                <TextField
-                  id="batch-srf-date"
-                  type="date"
-                  value={batchDetails.srfDate}
-                  onChange={patchBatchDetails("srfDate")}
-                  size="small"
-                  fullWidth
-                />
-              </Box>
+              <Box sx={{ flex: 1, minWidth: 160 }}><DatePicker
+                label="SRF Dated"
+                format="DD/MM/YYYY"
+                value={batchDetails.srfDate ? dayjs(batchDetails.srfDate) : null}
+                onChange={(d) => setBatchDetails((prev) => ({ ...prev, srfDate: d && d.isValid() ? d.format("YYYY-MM-DD") : "" }))}
+                slotProps={{ textField: { size: "small", fullWidth: true } }}
+              /></Box>
             </Stack>
           </Paper>
 
@@ -792,15 +880,41 @@ export default function BulkCalibrationPage() {
                 variant="outlined"
                 label={<><AnimatedCount value={matchedCount} /> with master</>}
               />
-              {attentionCount > 0 && (
+              <Chip
+                size="small"
+                color="success"
+                variant={readyCount > 0 ? "filled" : "outlined"}
+                label={<><AnimatedCount value={readyCount} /> ready</>}
+              />
+              {(attentionCount > 0 || onlyProblems) && (
                 <Chip
                   key={`attn-${attentionCount}`}
                   className="bil-pop"
                   size="small"
                   color="warning"
+                  variant={onlyProblems ? "filled" : "outlined"}
+                  onClick={toggleOnlyProblems}
+                  aria-pressed={onlyProblems}
                   label={<><AnimatedCount value={attentionCount} /> need attention</>}
                 />
               )}
+              <FormControlLabel
+                sx={{ ml: 0.5, mr: 0 }}
+                control={
+                  <Switch size="small" checked={onlyProblems} onChange={toggleOnlyProblems} />
+                }
+                label={<Typography variant="caption">Only rows needing attention</Typography>}
+              />
+              <Button
+                size="small"
+                variant="outlined"
+                color="warning"
+                startIcon={<KeyboardArrowDownIcon />}
+                disabled={attentionCount === 0}
+                onClick={jumpToNextProblem}
+              >
+                Next problem
+              </Button>
               <Box sx={{ flex: 1 }} />
               <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", md: "block" } }}>
                 Tip: <kbd>Shift</kbd>+arrow keys move between cells · <kbd>Shift</kbd>+<kbd>Enter</kbd> generates · “Copy row n?” fills a row from the one above
@@ -847,7 +961,17 @@ export default function BulkCalibrationPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
+                  {onlyProblems && attentionCount === 0 && !rows.some(isRowVisible) && (
+                    <TableRow>
+                      <TableCell colSpan={COLUMN_HEADERS.length} sx={{ textAlign: "center", py: 3 }}>
+                        <Typography variant="body2" color="text.secondary">
+                          No rows need attention
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  )}
                   {rows.map((row, index) => {
+                    if (!isRowVisible(row, index)) return null;
                     const suggestedCopyRow =
                       index > 0 && isRowEmpty(row) && !isRowEmpty(rows[index - 1])
                         ? index
@@ -870,6 +994,8 @@ export default function BulkCalibrationPage() {
                         onRowFocus={handleRowFocus}
                         suggestedCopyRow={suggestedCopyRow}
                         hasWarning={warningRowSet.has(index)}
+                        statusLevel={statuses[index]?.level || ""}
+                        statusText={statuses[index]?.text || ""}
                       />
                     );
                   })}
@@ -996,10 +1122,10 @@ export default function BulkCalibrationPage() {
             </DialogActions>
           </Dialog>
           <Dialog open={Boolean(rangeReview)} onClose={cancelRangeReview}>
-            <DialogTitle>Range limits</DialogTitle>
+            <DialogTitle>Review before generating</DialogTitle>
             <DialogContent>
               <DialogContentText>
-                Please review the following limits. Values outside the lab&apos;s accreditation are capped in the calibration table. The ranges you entered stay on the certificate.
+                Please review the following. Values outside the lab&apos;s accreditation are capped in the calibration table, and the ranges you entered stay on the certificate. Rows using a master whose own calibration is overdue are listed too.
               </DialogContentText>
               <Box component="ul" sx={{ mt: 1.5, mb: 0, pl: 2.5 }}>
                 {(rangeReview?.warnings || []).map((warning) => (
@@ -1045,10 +1171,17 @@ export default function BulkCalibrationPage() {
             <Button
               component="a"
               href={pdfUrl}
-              download="calibration-certificates.pdf"
+              download={`${downloadBase()}.pdf`}
               variant="contained"
             >
-              Export as PDF
+              Download PDF
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={handleDownloadZip}
+              disabled={zipping || !generatedParts.length}
+            >
+              {zipping ? "Zipping…" : "Separate PDFs (ZIP)"}
             </Button>
           </Stack>
           <iframe

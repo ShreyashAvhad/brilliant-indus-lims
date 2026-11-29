@@ -32,11 +32,9 @@ Run `npm start` for full local development; the Vite dev server proxies `/api/*`
 
 ### Frontend ([src/App.jsx](src/App.jsx))
 
-`App.jsx` sets up routing: every route is wrapped by `BulkEntriesProvider` (bulk session state + localStorage autosave, so switching pages never loses bulk work) and `AppShell` (top nav bar; pages are `React.lazy`-loaded). Routes: `/` single certificate, `/bulk` bulk entries, `/lookup/:entityType` lookups. Toasts go through `useNotify()` ([src/context/NotifyContext.jsx](src/context/NotifyContext.jsx)) — don't use `window.alert`.
+`App.jsx` sets up routing: every route is wrapped by `BulkEntriesProvider` (bulk session state + localStorage autosave, so switching pages never loses bulk work) and `AppShell` (top nav bar; pages are `React.lazy`-loaded). Routes: `/` redirects to `/bulk` (bulk entries — the only certificate workflow), `/lookup/:entityType` lookups. Toasts go through `useNotify()` ([src/context/NotifyContext.jsx](src/context/NotifyContext.jsx)) — don't use `window.alert`.
 
-[src/pages/CertificatePage.jsx](src/pages/CertificatePage.jsx) owns the single-certificate `form` state and passes `form`/`setForm` to the section components under `src/components/` (`CertificateHeader`, `CustomerSection`, `UUCDetails`, `StaticFields`, `StandardEquipment`, `CalibrationTable`, `CertificateFooter`). The page is a stepper (Customer → Instrument → Master → Preview) with a live on-screen preview ([src/components/certificate/CertificatePreview.jsx](src/components/certificate/CertificatePreview.jsx)).
-
-`UUCDetails` fetches by Instrument ID itself and calls `handleSearchMaster` in `CertificatePage`, which calls `/api/match-master` and stores the matched `masters`; those plus the UUC range/accuracy feed the result-table generators to produce the calibration table rows.
+[src/pages/BulkCalibrationPage.jsx](src/pages/BulkCalibrationPage.jsx) is the certificate workflow: one row per instrument ([src/components/bulk/BulkRow.jsx](src/components/bulk/BulkRow.jsx), memoised — keep handlers passed to it stable), rows matched to masters via `/api/match-master`, and "Generate certificates" renders each row to PDF and merges them. It does not save certificates to the database. (A separate single-certificate page existed until Nov 2026 and was removed at the lab's request.)
 
 **MUI v9**: system props (`fontWeight=`, `alignItems=` …) and `InputProps`/`inputProps`/`PopperComponent` are removed — use `sx`, `slotProps` and `slots`.
 
