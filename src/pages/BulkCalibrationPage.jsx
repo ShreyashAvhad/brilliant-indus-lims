@@ -67,6 +67,7 @@ const SAVE_SHORTCUT =
     ? "⌘S"
     : "Ctrl+S";
 import { loadPdfRuntime } from "../pdf/pdfRuntime";
+import { preloadPdfWorker, renderCertificatePdf, yieldToBrowser } from "../pdf/renderCertificatePdf";
 import { batchFileBase, certificateFileName } from "../utils/pdfFileNames";
 
 const COLUMN_HEADERS = [
@@ -87,22 +88,6 @@ const COLUMN_HEADERS = [
   "Actions",
 ];
 
-const PDF_RENDER_LIMIT = 4;
-
-function runWithLimit(gate, task) {
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      gate.active += 1;
-      task().then(resolve, reject).finally(() => {
-        gate.active -= 1;
-        const next = gate.queue.shift();
-        if (next) next();
-      });
-    };
-    if (gate.active < PDF_RENDER_LIMIT) start();
-    else gate.queue.push(start);
-  });
-}
 function hasRowKey(row) {
   return row != null && row.key != null && row.key !== "";
 }
@@ -194,7 +179,6 @@ export default function BulkCalibrationPage() {
   const fileInputRef = useRef(null);
   const pdfCache = useRef(new Map());
   const renderJobs = useRef(new Map());
-  const pdfGate = useRef({ active: 0, queue: [] });
   const activeRowRef = useRef(null);
   const rowsRef = useRef(rows);
   const companyRef = useRef(company);
@@ -319,10 +303,7 @@ export default function BulkCalibrationPage() {
       const { certificates } = await buildBulkCertificates(companyNow, [row], shiftedBatch);
       const cert = certificates[0];
       if (!cert) return;
-      const { pdf, SingleCertificateDocument } = await loadPdfRuntime();
-      const blob = await runWithLimit(pdfGate.current, () =>
-        pdf(<SingleCertificateDocument cert={cert} />).toBlob(),
-      );
+      const blob = await renderCertificatePdf(cert);
       pdfCache.current.set(row.key, {
         hash,
         blob,
@@ -360,17 +341,27 @@ export default function BulkCalibrationPage() {
 
   useEffect(() => {
     loadPdfRuntime().catch(() => {});
+    preloadPdfWorker();
   }, []);
 
+  // Pre-render certificates in the background so Generate is quick. One row at
+  // a time, yielding to the browser between rows (the drawing itself happens
+  // in a Web Worker), and a newer pass cancels an older one.
+  const backgroundPass = useRef(0);
+  const generatingRef = useRef(false);
   useEffect(() => {
     if (!company?.id || !company?.name) return undefined;
-    const timer = setTimeout(() => {
-      rowsRef.current.forEach((row, index) => {
-        if (hasRowKey(row) && canPreviewRow(row)) {
-          renderRowInBackground(index).catch(() => {});
-        }
-      });
-    }, 400);
+    const pass = ++backgroundPass.current;
+    const timer = setTimeout(async () => {
+      const count = rowsRef.current.length;
+      for (let index = 0; index < count; index += 1) {
+        if (backgroundPass.current !== pass || generatingRef.current) return;
+        const row = rowsRef.current[index];
+        if (!hasRowKey(row) || !canPreviewRow(row)) continue;
+        await yieldToBrowser();
+        await renderRowInBackground(index).catch(() => {});
+      }
+    }, 800);
     return () => clearTimeout(timer);
   }, [company?.id, company?.name, rows]);
 
@@ -389,16 +380,14 @@ export default function BulkCalibrationPage() {
       for (let i = 0; i < currentRows.length; i += 1) {
         if (hasRowKey(currentRows[i]) && canPreviewRow(currentRows[i])) indexes.push(i);
       }
-      let rendered = 0;
+      generatingRef.current = true;
+      backgroundPass.current += 1; // stop any background pass; Generate takes over
       setProgress({ done: 0, total: indexes.length });
-      await Promise.all(
-        indexes.map((index) =>
-          renderRowInBackground(index).finally(() => {
-            rendered += 1;
-            setProgress({ done: rendered, total: indexes.length });
-          }),
-        ),
-      );
+      for (let n = 0; n < indexes.length; n += 1) {
+        await yieldToBrowser();
+        await renderRowInBackground(indexes[n]).catch(() => {});
+        setProgress({ done: n + 1, total: indexes.length });
+      }
       let produced = 0;
       const parts = [];
       for (const i of indexes) {
@@ -408,6 +397,7 @@ export default function BulkCalibrationPage() {
           skipped.push(`Row ${i + 1}: no matching master or incomplete data`);
           continue;
         }
+        await yieldToBrowser();
         const partBytes = await cached.blob.arrayBuffer();
         const partDoc = await PDFDocument.load(partBytes);
         const pages = await merged.copyPages(partDoc, partDoc.getPageIndices());
@@ -445,6 +435,7 @@ export default function BulkCalibrationPage() {
         message: err.message || "Could not generate certificates",
       });
     } finally {
+      generatingRef.current = false;
       setSubmitting(false);
       setProgress(null);
     }
