@@ -6,3 +6,7 @@ server/*.db
 server/*.db-shm
 server/*.db-wal
 Screenshot*.png
+
+# Cloudflare local dev
+.dev.vars
+.wrangler/

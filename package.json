@@ -9,7 +9,8 @@
     "server": "node server/index.js",
     "start": "concurrently \"npm run server\" \"npm run dev\"",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "cf:dev": "vite build && wrangler pages dev dist --port 8788 --compatibility-date 2026-11-01"
   },
   "keywords": [],
   "author": "",
@@ -18,16 +19,16 @@
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
+    "@hono/node-server": "^2.1.11",
     "@mui/icons-material": "^9.2.0",
     "@mui/material": "^9.2.0",
     "@mui/x-date-pickers": "^9.9.0",
     "@react-pdf/renderer": "^4.6.1",
     "@supabase/supabase-js": "^2.119.2",
     "axios": "^1.18.1",
-    "cors": "^2.8.6",
     "dayjs": "^1.11.21",
-    "express": "^5.2.1",
     "file-saver": "^2.0.5",
+    "hono": "^4.13.23",
     "jszip": "^3.10.2",
     "pdf-lib": "^1.17.1",
     "react": "^19.2.7",
@@ -38,6 +39,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^10.0.4",
     "vite": "^8.1.5",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.1"
   }
 }

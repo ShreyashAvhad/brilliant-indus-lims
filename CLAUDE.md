@@ -10,25 +10,33 @@ A single-page app for generating pressure-gauge **calibration certificates** for
 
 ```bash
 npm run dev       # Vite dev server on :5173 (frontend only)
-npm run server    # Express API on :3001 (backend only)
+npm run server    # local API on :3001 (Hono on Node, backend only)
 npm start         # both together, via `concurrently`
 npm run build     # production build (outputs to dist/)
 npm run preview   # preview the production build
+npm test          # vitest (src/**/*.test.js, server/*.test.mjs)
+npm run cf:dev    # production build on Cloudflare's local runtime (:8788), needs .dev.vars
 ```
 
-There is no test suite and no lint config in this repo — don't assume `npm test`/`npm run lint` exist.
+Production is **Cloudflare Pages** (site + `/api/*` as a Pages Function); see [docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md).
+
+There is no lint config — don't assume `npm run lint` exists.
 
 Run `npm start` for full local development; the Vite dev server proxies `/api/*` to `localhost:3001` (see [vite.config.js](vite.config.js)), so the frontend always talks to `/api/...` (relative paths via axios), never a hardcoded host.
 
 ## Architecture
 
-**Two-process app**: Vite/React frontend (`src/`) + Express + Supabase backend (`server/`), no shared code between them — API contracts are informal (matched by hand, no schema/types).̦
+**Two-part app**: Vite/React frontend (`src/`) + a Hono API over Supabase (`server/api.js`), no shared code between them — API contracts are informal (matched by hand, no schema/types).̦
 
-### Backend ([server/index.js](server/index.js), [server/supabaseClient.js](server/supabaseClient.js))
+### Backend ([server/api.js](server/api.js))
 
-- Data lives in **Supabase**. `supabaseClient.js` reads `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_ANON_KEY`, which is subject to RLS — see [server/rls-policies.sql](server/rls-policies.sql)) from `server/.env`.
-- Plain `express` routes in `index.js`, no router modules. Key endpoint: `GET /api/match-master?uuc_id&rangeMin&rangeMax` resolves `uuc_final` rows for the UUC and returns the mapped masters from `master_fullnfinal`.
+- The whole API is one **Hono** app built by `createApi({ getSupabase })` in `server/api.js`. It runs in two places with identical routes:
+  - locally, via `server/index.js` (`@hono/node-server`, using the Node Supabase client in `server/supabaseClient.js`, which has a DNS workaround and reads `server/.env`)
+  - in production, as a Cloudflare Pages Function in `functions/api/[[route]].js`, which builds a Supabase client from `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`/`SUPABASE_ANON_KEY` Pages variables
+- `server/api.js` must stay runtime-neutral: no Node-only modules (fs, dns, undici, dotenv). Supabase always comes from `getSupabase`.
+- Route bodies are written Express-style `(req, res, supabase)` and wrapped by `adapt()`. Key endpoint: `GET /api/match-master?uuc_id&rangeMin&rangeMax` resolves `uuc_final` rows for the UUC and returns the mapped masters from `master_fullnfinal`. The matching logic is in `server/matching.js` (snapshot-tested).
 - Errors go through `publicError()` and are returned as `{ error }` with a non-2xx status — don't swallow them into empty results, the UI relies on them to tell "not found" from "server/database down".
+- There is no auth yet: the deployed API is public.
 
 ### Frontend ([src/App.jsx](src/App.jsx))
 
