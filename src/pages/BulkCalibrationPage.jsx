@@ -68,6 +68,7 @@ const SAVE_SHORTCUT =
     : "Ctrl+S";
 import { loadPdfRuntime } from "../pdf/pdfRuntime";
 import { preloadPdfWorker, renderCertificatePdf, yieldToBrowser } from "../pdf/renderCertificatePdf";
+import { BIG_JOB_ROWS, bulkRowsRendered, runWithBusyOverlay } from "../utils/busyOverlay";
 import { batchFileBase, certificateFileName } from "../utils/pdfFileNames";
 
 const COLUMN_HEADERS = [
@@ -166,6 +167,31 @@ export default function BulkCalibrationPage() {
   const [newMasterOpen, setNewMasterOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [warningRows, setWarningRows] = useState([]);
+  // Big jobs: draw the page first with an "Opening your job…" overlay, then
+  // the rows (drawing 100+ rows can keep the page busy for a while).
+  const [showRows, setShowRows] = useState(() => rows.length <= BIG_JOB_ROWS);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (showRows) return;
+    const total = rowsRef.current.length;
+    const count = rowsRef.current.filter((row) => !isRowEmpty(row)).length;
+    const rendered = bulkRowsRendered(total);
+    runWithBusyOverlay(
+      {
+        title: "Opening your job…",
+        detail: `${count} instrument${count === 1 ? "" : "s"}. Big jobs take a little while to load.`,
+      },
+      () => setShowRows(true),
+      { until: () => rendered() || !mountedRef.current },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const warningRowSet = useMemo(() => new Set(warningRows), [warningRows]);
   const [rangeReview, setRangeReview] = useState(null);
   const [showInjectModal, setShowInjectModal] = useState(false);
@@ -249,12 +275,25 @@ export default function BulkCalibrationPage() {
           return;
         }
         const loaded = deserializeJob(importedData);
-        setCompany(loaded.company);
-        setBatchDetails(loaded.batchDetails);
-        if (loaded.rows) setRows(loaded.rows);
-
         event.target.value = null;
-        notify("Job file loaded. Check the dates before generating.", "success");
+        const apply = () => {
+          setCompany(loaded.company);
+          setBatchDetails(loaded.batchDetails);
+          if (loaded.rows) setRows(loaded.rows);
+        };
+        const count = filledRowCount(loaded.rows || []);
+        const done = () => notify("Job file loaded. Check the dates before generating.", "success");
+        if ((loaded.rows || []).length > BIG_JOB_ROWS) {
+          const rendered = bulkRowsRendered(loaded.rows.length);
+          runWithBusyOverlay(
+            { title: "Loading job file…", detail: `${count} instruments. Big jobs take a little while to load.` },
+            apply,
+            { until: () => rendered() || !mountedRef.current },
+          ).then(done);
+        } else {
+          apply();
+          done();
+        }
       } catch (error) {
         console.error("Failed to parse Job File:", error);
         event.target.value = null;
@@ -961,7 +1000,7 @@ export default function BulkCalibrationPage() {
                       </TableCell>
                     </TableRow>
                   )}
-                  {rows.map((row, index) => {
+                  {(showRows ? rows : []).map((row, index) => {
                     if (!isRowVisible(row, index)) return null;
                     const suggestedCopyRow =
                       index > 0 && isRowEmpty(row) && !isRowEmpty(rows[index - 1])

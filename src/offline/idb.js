@@ -19,7 +19,29 @@ function openDb() {
   return dbPromise;
 }
 
+// If the browser's storage never answers (it can hang, e.g. while another
+// frozen tab holds the database), give up instead of blocking the app forever.
+const IDB_TIMEOUT_MS = 4000;
+
+function withTimeout(promise) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("IndexedDB did not respond")), IDB_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 function run(mode, action) {
+  return withTimeout(runNow(mode, action)).catch((error) => {
+    // Forget a hung connection so the next call opens a fresh one.
+    if (error?.message === "IndexedDB did not respond") dbPromise = null;
+    throw error;
+  });
+}
+
+function runNow(mode, action) {
   return openDb().then(
     (db) =>
       new Promise((resolve, reject) => {

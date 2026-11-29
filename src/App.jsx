@@ -10,6 +10,7 @@ import { NotifyProvider } from "./context/NotifyContext";
 import AppShell from "./components/AppShell";
 import UpdatePrompt from "./components/common/UpdatePrompt";
 import InstallPrompt from "./components/common/InstallPrompt";
+import BusyOverlay from "./components/common/BusyOverlay";
 import OfflineDataProvider from "./offline/OfflineDataProvider";
 
 const BulkCalibrationPage = lazy(() => import("./pages/BulkCalibrationPage"));
@@ -38,6 +39,7 @@ export default function App() {
           </OfflineDataProvider>
           <UpdatePrompt />
           <InstallPrompt />
+          <BusyOverlay />
         </NotifyProvider>
       </LocalizationProvider>
     </ThemeProvider>

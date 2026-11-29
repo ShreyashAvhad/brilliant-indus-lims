@@ -46,6 +46,13 @@ const theme = createTheme({
           100% { box-shadow: 0 0 0 6px rgba(46,125,50,0); }
         }
         .bil-enter { animation: bil-fade-up 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+        /* Busy overlay spinner: transform-only so it keeps turning while the page is busy. */
+        @keyframes bil-spin { to { transform: rotate(360deg); } }
+        .bil-spinner {
+          width: 44px; height: 44px; border-radius: 50%;
+          border: 4px solid rgba(26, 35, 126, 0.18); border-top-color: #1a237e;
+          animation: bil-spin 0.9s linear infinite; will-change: transform;
+        }
         .bil-fade { animation: bil-fade-in 220ms ease-out both; }
         .bil-pop { animation: bil-pop 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
         .bil-count { display: inline-block; animation: bil-count-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
@@ -86,6 +93,8 @@ const theme = createTheme({
             transition-duration: 0.01ms !important;
             scroll-behavior: auto !important;
           }
+          /* keep the busy spinner turning (slowly) so people can tell it's working */
+          .bil-spinner { animation-duration: 2.4s !important; }
         }
       `,
     },
