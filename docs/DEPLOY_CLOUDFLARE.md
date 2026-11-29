@@ -1,50 +1,45 @@
-# Deploying to Cloudflare Pages
+# Deploying to Cloudflare
 
-The app deploys as one Cloudflare Pages project:
+The app deploys as one Cloudflare **Worker** with static assets, configured in [`wrangler.jsonc`](../wrangler.jsonc):
 
-- the React site is built by Vite into `dist/`
-- the API (`/api/*`) runs as a Pages Function, in `functions/api/[[route]].js`
+- **The React site:** built by Vite into `dist/` and served as static files. Unknown paths such as `/bulk` fall back to `index.html`.
+- **`/api/*`:** runs [`worker/index.js`](../worker/index.js), which serves the shared API in `server/api.js`, the same code that runs locally.
 
-That function serves the same routes as the local server (`server/api.js`), so local and production run identical API code. Cloudflare's free plan allows commercial use.
+Cloudflare's free plan allows commercial use.
 
-## One-time setup (about 10 minutes)
+## Setup (already done for `brilliant-indus-lims`)
 
-1. **Cloudflare account.** Sign up at dash.cloudflare.com; the free plan is fine.
-2. **GitHub access.** Cloudflare must be able to read `dhruv2003/brilliant-indus-lims`.
-   - If the Cloudflare account belongs to someone other than the repo owner, add that person's GitHub account as a collaborator on the repo first.
-   - When Cloudflare asks to install its GitHub app on the repo, the repo owner may need to approve it.
-3. **Create the project.** Go to **Workers & Pages → Create → Pages → Connect to Git**, pick the repo, and choose production branch `main`.
-4. **Build settings:**
-   - Framework preset: **Vite** (or None)
+1. In Cloudflare, go to **Workers & Pages → Create → Import a repository**, pick `dhruv2003/brilliant-indus-lims`, branch `main`.
+   - The Cloudflare account's GitHub login needs access to the repo. If needed, add that person as a collaborator, and the repo owner approves Cloudflare's GitHub app.
+2. Build settings:
    - Build command: `npm run build`
-   - Build output directory: `dist`
-   - Root directory: *(leave empty)*
-5. **Variables** (*Settings → Variables and Secrets*, for Production and Preview):
+   - Deploy command: `npx wrangler deploy`
+   - The Worker name must match `"name"` in `wrangler.jsonc` (`brilliant-indus-lims`).
+3. **Variables:** go to *Worker → Settings → Variables and Secrets* and add:
    | Name | Value | Type |
    |---|---|---|
    | `SUPABASE_URL` | same as in `server/.env` | Text |
    | `SUPABASE_ANON_KEY` | same as in `server/.env` | **Secret** |
-   | `NODE_VERSION` | `22` | Text |
 
-   You can use `SUPABASE_SERVICE_ROLE_KEY` instead of the anon key; it bypasses row-level security. The anon key is the safer default, and it's what the app uses locally today.
-6. **Deploy.** The first build takes a couple of minutes. The site is then at `https://<project-name>.pages.dev`, and a custom domain can be added under *Custom domains*.
-7. *(Optional)* Under *Settings → Runtime*, set the compatibility date to `2026-11-01` to match local testing.
+   `keep_vars: true` in `wrangler.jsonc` stops deploys from deleting these. You can use `SUPABASE_SERVICE_ROLE_KEY` instead of the anon key; it bypasses row-level security. The anon key is the safer default.
+4. Re-run the deploy, or push to `main`. The site is then live at `https://brilliant-indus-lims.<account>.workers.dev`, and a custom domain can be added under *Settings → Domains & Routes*.
 
 ## Day to day
 
-- Every push to `main` redeploys production automatically.
-- Pushes to other branches get their own preview URL.
-- To roll back, go to *Deployments* and choose *Rollback* on an older deployment.
+- Every push to `main` builds and deploys automatically.
+- To roll back, go to *Worker → Deployments* and pick an earlier version.
 
 ## Not set up yet
 
-There is **no login**. Anyone who has the URL can open the app and use the API, including adding companies, instruments and masters. Keep the URL private until staff login is added. Cloudflare Access (Zero Trust) can put the whole site behind an email login for free, for up to 50 users.
+There is **no login**. Anyone who has the URL can use the app and the API, including adding companies, instruments and masters. Keep the URL private until staff login is added. Cloudflare Access can put the whole site behind an email login for free, for up to 50 users.
 
 ## Running locally
 
 ```bash
 npm start        # Vite on :5173 + local API on :3001 (Node, same routes)
-npm run cf:dev   # production build served by Cloudflare's runtime on :8788
+npm run cf:dev   # production build on the Worker runtime on :8788
 ```
 
 `npm run cf:dev` reads Supabase settings from `.dev.vars`, which is git-ignored. It uses the same `KEY=value` format as `server/.env`, so you can create it with `cp server/.env .dev.vars`.
+
+*`functions/api/[[route]].js` is only used if the app is ever deployed as a Cloudflare **Pages** project instead of a Worker; it serves the same API.*

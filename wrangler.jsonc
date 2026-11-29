@@ -1,0 +1,18 @@
+// Cloudflare Worker config: the React app is served as static assets from
+// dist/, and /api/* runs worker/index.js (the shared API in server/api.js).
+// Set SUPABASE_URL and SUPABASE_ANON_KEY in the dashboard under
+// Worker → Settings → Variables and Secrets (not here — this file is public).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "brilliant-indus-lims",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Keep variables set in the dashboard; without this, every deploy deletes them.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

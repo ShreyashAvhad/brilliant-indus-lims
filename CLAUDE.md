@@ -15,10 +15,10 @@ npm start         # both together, via `concurrently`
 npm run build     # production build (outputs to dist/)
 npm run preview   # preview the production build
 npm test          # vitest (src/**/*.test.js, server/*.test.mjs)
-npm run cf:dev    # production build on Cloudflare's local runtime (:8788), needs .dev.vars
+npm run cf:dev    # production build on the Cloudflare Worker runtime (:8788), needs .dev.vars
 ```
 
-Production is **Cloudflare Pages** (site + `/api/*` as a Pages Function); see [docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md).
+Production is a **Cloudflare Worker** with static assets (`wrangler.jsonc`: `dist/` as assets, `/api/*` → `worker/index.js`); see [docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md).
 
 There is no lint config — don't assume `npm run lint` exists.
 
@@ -32,7 +32,7 @@ Run `npm start` for full local development; the Vite dev server proxies `/api/*`
 
 - The whole API is one **Hono** app built by `createApi({ getSupabase })` in `server/api.js`. It runs in two places with identical routes:
   - locally, via `server/index.js` (`@hono/node-server`, using the Node Supabase client in `server/supabaseClient.js`, which has a DNS workaround and reads `server/.env`)
-  - in production, as a Cloudflare Pages Function in `functions/api/[[route]].js`, which builds a Supabase client from `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`/`SUPABASE_ANON_KEY` Pages variables
+  - in production, in the Cloudflare Worker `worker/index.js` (Supabase client from `server/edgeSupabase.mjs`, using the Worker's `SUPABASE_URL` + `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` variables). `functions/api/[[route]].js` is the same API for a Pages deployment, unused today
 - `server/api.js` must stay runtime-neutral: no Node-only modules (fs, dns, undici, dotenv). Supabase always comes from `getSupabase`.
 - Route bodies are written Express-style `(req, res, supabase)` and wrapped by `adapt()`. Key endpoint: `GET /api/match-master?uuc_id&rangeMin&rangeMax` resolves `uuc_final` rows for the UUC and returns the mapped masters from `master_fullnfinal`. The matching logic is in `server/matching.js` (snapshot-tested).
 - Errors go through `publicError()` and are returned as `{ error }` with a non-2xx status — don't swallow them into empty results, the UI relies on them to tell "not found" from "server/database down".
