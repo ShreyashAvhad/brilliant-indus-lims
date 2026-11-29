@@ -1,9 +1,10 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
+import { MASTER_FULLNFINAL_COLUMNS, toMasterFullnfinalRow } from "./masterRow.js";
+import { mapMaster } from "./matching.js";
 
 const require = createRequire(import.meta.url);
-const { MASTER_FULLNFINAL_COLUMNS, toMasterFullnfinalRow } = require("./masterRow.js");
-const { mapMaster } = require("./matching.js");
+
 const liveRows = require("./__fixtures__/master_fullnfinal.json");
 
 const dialogBody = {

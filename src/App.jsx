@@ -10,6 +10,7 @@ import { NotifyProvider } from "./context/NotifyContext";
 import AppShell from "./components/AppShell";
 import UpdatePrompt from "./components/common/UpdatePrompt";
 import InstallPrompt from "./components/common/InstallPrompt";
+import OfflineDataProvider from "./offline/OfflineDataProvider";
 
 const BulkCalibrationPage = lazy(() => import("./pages/BulkCalibrationPage"));
 const EntityLookupPage = lazy(() => import("./pages/EntityLookupPage"));
@@ -20,19 +21,21 @@ export default function App() {
       <CssBaseline />
       <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale="en-gb">
         <NotifyProvider>
-          <BrowserRouter>
-            <Routes>
-              {/* The bulk session provider wraps every route so switching pages
-                  (certificate, lookups) never discards in-progress bulk work. */}
-              <Route element={<BulkEntriesProvider />}>
-                <Route element={<AppShell />}>
-                  <Route path="/" element={<Navigate to="/bulk" replace />} />
-                  <Route path="/bulk" element={<BulkCalibrationPage />} />
-                  <Route path="/lookup/:entityType" element={<EntityLookupPage />} />
+          <OfflineDataProvider>
+            <BrowserRouter>
+              <Routes>
+                {/* The bulk session provider wraps every route so switching pages
+                    (certificate, lookups) never discards in-progress bulk work. */}
+                <Route element={<BulkEntriesProvider />}>
+                  <Route element={<AppShell />}>
+                    <Route path="/" element={<Navigate to="/bulk" replace />} />
+                    <Route path="/bulk" element={<BulkCalibrationPage />} />
+                    <Route path="/lookup/:entityType" element={<EntityLookupPage />} />
+                  </Route>
                 </Route>
-              </Route>
-            </Routes>
-          </BrowserRouter>
+              </Routes>
+            </BrowserRouter>
+          </OfflineDataProvider>
           <UpdatePrompt />
           <InstallPrompt />
         </NotifyProvider>

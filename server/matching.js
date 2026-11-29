@@ -401,7 +401,7 @@ function mapUucFinal(row, uucId, envelope = {}) {
   };
 }
 
-module.exports = {
+export {
   firstVal,
   isHydraulicPressureGaugeId,
   masterCapacity,

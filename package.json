@@ -10,7 +10,8 @@
     "start": "concurrently \"npm run server\" \"npm run dev\"",
     "preview": "vite preview",
     "test": "vitest run",
-    "cf:dev": "vite build && wrangler dev --port 8788"
+    "cf:dev": "vite build && wrangler dev --port 8788",
+    "check:offline": "node server/offlineParity.mjs"
   },
   "keywords": [],
   "author": "",

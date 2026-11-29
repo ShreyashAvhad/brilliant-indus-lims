@@ -1,9 +1,9 @@
 // The whole HTTP API, written once with Hono so the same code runs locally on
 // Node (server/index.js) and on Cloudflare Pages Functions (functions/api/).
 // Route bodies are kept in their original Express style through `adapt()`.
-const { Hono } = require("hono");
-const { cors } = require("hono/cors");
-const {
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import {
   firstVal,
   isHydraulicPressureGaugeId,
   isCompoundOrVacuumGaugeId,
@@ -24,8 +24,8 @@ const {
   applyCompoundUuc,
   authorizedEnvelope,
   mapUucFinal,
-} = require("./matching");
-const { toMasterFullnfinalRow } = require("./masterRow");
+} from "./matching.js";
+import { toMasterFullnfinalRow } from "./masterRow.js";
 
 /**
  * Wraps an Express-style handler `(req, res, supabase)` as a Hono handler.
@@ -157,7 +157,74 @@ async function allocateId(supabase, table, prefix) {
 }
 
 
+
+// ---- Offline sync -------------------------------------------------------
+// Everything the app reads, so each device can keep a full local copy and
+// answer every lookup (incl. master matching) offline with this same code.
+const SYNC_TABLES = ["companies", "uuc_registry", "uuc_final", "master_fullnfinal", "uuc_cmc_ranges"];
+// uuc_cmc_ranges is optional: lookups already ignore it when it's missing.
+const OPTIONAL_SYNC_TABLES = new Set(["uuc_cmc_ranges"]);
+const MISSING_TABLE_CODES = new Set(["PGRST205", "42P01"]);
+
+async function selectAllRows(supabase, table) {
+  const rows = [];
+  for (let from = 0; ; from += ID_PAGE_SIZE) {
+    // No ORDER BY on purpose: the local copy keeps the database's natural row
+    // order, which unordered lookups (e.g. .limit(1)) depend on.
+    const { data, error } = await supabase
+      .from(table)
+      .select("*")
+      .range(from, from + ID_PAGE_SIZE - 1);
+    if (error) throw error;
+    if (!data || data.length === 0) return rows;
+    rows.push(...data);
+    if (data.length < ID_PAGE_SIZE) return rows;
+  }
+}
+
+async function snapshotVersion(tables) {
+  // Order-independent fingerprint so a re-ordered but identical table doesn't
+  // force every device to re-download.
+  const canonical = Object.keys(tables)
+    .sort()
+    .map((name) => [name, tables[name].map((row) => JSON.stringify(row)).sort()]);
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)]
+    .slice(0, 12)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function buildSnapshot(supabase) {
+  const tables = {};
+  for (const table of SYNC_TABLES) {
+    try {
+      tables[table] = await selectAllRows(supabase, table);
+    } catch (err) {
+      if (OPTIONAL_SYNC_TABLES.has(table) && MISSING_TABLE_CODES.has(err?.code)) {
+        tables[table] = [];
+        continue;
+      }
+      throw err;
+    }
+  }
+  return { tables, version: await snapshotVersion(tables) };
+}
+
 function registerRoutes(app) {
+app.get("/api/sync", adapt(async (req, res, supabase) => {
+  try {
+    const { tables, version } = await buildSnapshot(supabase);
+    if (req.query.since && req.query.since === version) {
+      return res.json({ version, unchanged: true });
+    }
+    res.json({ version, generatedAt: new Date().toISOString(), tables });
+  } catch (err) {
+    res.status(502).json({ error: publicError(err) });
+  }
+}));
+
 app.get("/api/companies", adapt(async (req, res, supabase) => {
   try {
     const { data, error } = await supabase
@@ -615,4 +682,4 @@ function createApi({ getSupabase }) {
   return app;
 }
 
-module.exports = { createApi, publicError };
+export { createApi, publicError };

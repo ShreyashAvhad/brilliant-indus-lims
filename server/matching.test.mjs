@@ -1,8 +1,8 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
+import * as m from "./matching.js";
 
 const require = createRequire(import.meta.url);
-const m = require("./matching.js");
 const uucFinal = require("./__fixtures__/uuc_final.json");
 const masterRows = require("./__fixtures__/master_fullnfinal.json");
 

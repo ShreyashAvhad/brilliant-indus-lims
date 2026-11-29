@@ -1,8 +1,11 @@
-const path = require("path");
-const dns = require("dns");
-const { Agent, fetch: undiciFetch, setGlobalDispatcher } = require("undici");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
-const { createClient } = require("@supabase/supabase-js");
+import path from "node:path";
+import dns from "node:dns";
+import { fileURLToPath } from "node:url";
+import { Agent, fetch as undiciFetch, setGlobalDispatcher } from "undici";
+import dotenv from "dotenv";
+import { createClient } from "@supabase/supabase-js";
+
+dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), ".env") });
 
 dns.setDefaultResultOrder("ipv4first");
 
@@ -92,4 +95,4 @@ const supabase = createClient(supabaseOrigin, supabaseKey, {
   global: { fetch: undiciFetch },
 });
 
-module.exports = supabase;
+export default supabase;

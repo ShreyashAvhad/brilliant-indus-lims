@@ -35,20 +35,8 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
-        runtimeCaching: [
-          {
-            // Lookups (companies, instruments, masters, master matching) come
-            // from the network when online; offline, the last answer is reused.
-            urlPattern: ({ url, request }) =>
-              url.pathname.startsWith('/api/') && request.method === 'GET',
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-lookups',
-              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-        ],
+        // API data isn't cached here: the app keeps its own full offline copy
+        // (src/offline/offlineData.js, synced from GET /api/sync).
       },
       devOptions: { enabled: false },
     }),

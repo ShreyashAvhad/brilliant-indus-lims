@@ -32,7 +32,7 @@ Run `npm start` for full local development; the Vite dev server proxies `/api/*`
 
 - The whole API is one **Hono** app built by `createApi({ getSupabase })` in `server/api.js`. It runs in two places with identical routes:
   - locally, via `server/index.js` (`@hono/node-server`, using the Node Supabase client in `server/supabaseClient.js`, which has a DNS workaround and reads `server/.env`)
-  - in production, in the Cloudflare Worker `worker/index.js` (Supabase client from `server/edgeSupabase.mjs`, using the Worker's `SUPABASE_URL` + `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` variables). `functions/api/[[route]].js` is the same API for a Pages deployment, unused today
+  - in production, in the Cloudflare Worker `worker/index.js` (Supabase client from `server/edgeSupabase.js`, using the Worker's `SUPABASE_URL` + `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` variables). `functions/api/[[route]].js` is the same API for a Pages deployment, unused today
 - `server/api.js` must stay runtime-neutral: no Node-only modules (fs, dns, undici, dotenv). Supabase always comes from `getSupabase`.
 - Route bodies are written Express-style `(req, res, supabase)` and wrapped by `adapt()`. Key endpoint: `GET /api/match-master?uuc_id&rangeMin&rangeMax` resolves `uuc_final` rows for the UUC and returns the mapped masters from `master_fullnfinal`. The matching logic is in `server/matching.js` (snapshot-tested).
 - Errors go through `publicError()` and are returned as `{ error }` with a non-2xx status — don't swallow them into empty results, the UI relies on them to tell "not found" from "server/database down".
@@ -44,7 +44,16 @@ Run `npm start` for full local development; the Vite dev server proxies `/api/*`
 
 [src/pages/BulkCalibrationPage.jsx](src/pages/BulkCalibrationPage.jsx) is the certificate workflow: one row per instrument ([src/components/bulk/BulkRow.jsx](src/components/bulk/BulkRow.jsx), memoised — keep handlers passed to it stable), rows matched to masters via `/api/match-master`, and "Generate certificates" renders each row to PDF and merges them. It does not save certificates to the database. (A separate single-certificate page existed until Nov 2026 and was removed at the lab's request.)
 
-**PWA**: `vite-plugin-pwa` in [vite.config.js](vite.config.js) makes the build installable and precaches the whole app (including `public/fonts` for PDFs), so it opens offline. GET `/api/*` responses are cached network-first, so lookups seen before still work offline. New deploys show a "New version available — Reload" snackbar ([src/components/common/UpdatePrompt.jsx](src/components/common/UpdatePrompt.jsx)), which checks for updates every 30 minutes. The service worker only exists in production builds (`npm run build`, `npm run cf:dev`), not in `npm run dev`. Icons are generated from `public/icon.svg` with `npx pwa-assets-generator`. Claude's built-in browser pane can't register service workers; test the PWA in real Chrome.
+**PWA**: `vite-plugin-pwa` in [vite.config.js](vite.config.js) makes the build installable and precaches the whole app (including `public/fonts` for PDFs), so it opens offline. New deploys show a "New version available — Reload" snackbar ([src/components/common/UpdatePrompt.jsx](src/components/common/UpdatePrompt.jsx)), which checks for updates every 30 minutes. The service worker only exists in production builds (`npm run build`, `npm run cf:dev`), not in `npm run dev`. Icons are generated from `public/icon.svg` with `npx pwa-assets-generator`. Claude's built-in browser pane can't register service workers; test the PWA in real Chrome.
+
+**Offline data** ([src/offline/](src/offline/)): every device keeps a full copy of the reference tables (companies, uuc_registry, uuc_final, master_fullnfinal, uuc_cmc_ranges) in IndexedDB, downloaded from `GET /api/sync`.
+- `/api/sync` returns all rows plus a version fingerprint; `?since=<version>` returns `{ unchanged: true }` when nothing changed.
+- **All GET `/api/*` calls are answered locally, online or offline.** `installOfflineApi()` replaces axios's adapter and runs the real `server/api.js` in the browser over `server/localSupabase.js`, a read-only Supabase stand-in with PostgREST semantics.
+- If you add a Supabase query method to `server/api.js`, implement it in `localSupabase.js` too, then run `npm run check:offline`. That script compares every lookup between live Supabase and the local copy and must report 0 differences.
+- Writes (POST) go to the server, need internet, and trigger a re-sync.
+- The first launch blocks on the download (`OfflineDataProvider`). The top-bar `OfflineStatus` shows freshness and offers "Sync now".
+- The device re-syncs on launch, every 5 minutes, when the connection comes back, and when the tab becomes visible.
+- The server modules are ES modules (`server/package.json` has `"type": "module"`), so they run in Node, Cloudflare and the browser.
 
 **MUI v9**: system props (`fontWeight=`, `alignItems=` …) and `InputProps`/`inputProps`/`PopperComponent` are removed — use `sx`, `slotProps` and `slots`.
 

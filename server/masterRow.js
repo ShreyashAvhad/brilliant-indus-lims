@@ -43,4 +43,4 @@ function toMasterFullnfinalRow(body, { id, srNo }) {
   };
 }
 
-module.exports = { MASTER_FULLNFINAL_COLUMNS, toMasterFullnfinalRow };
+export { MASTER_FULLNFINAL_COLUMNS, toMasterFullnfinalRow };

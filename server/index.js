@@ -1,9 +1,9 @@
 // Local API server for development (`npm run server` / `npm start`).
 // The routes live in server/api.js and are shared with Cloudflare Pages
 // Functions (functions/api/[[route]].js), so production runs the same code.
-const { serve } = require("@hono/node-server");
-const supabase = require("./supabaseClient");
-const { createApi } = require("./api");
+import { serve } from "@hono/node-server";
+import supabase from "./supabaseClient.js";
+import { createApi } from "./api.js";
 
 const app = createApi({ getSupabase: () => supabase });
 

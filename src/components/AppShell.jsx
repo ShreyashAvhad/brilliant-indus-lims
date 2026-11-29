@@ -1,5 +1,6 @@
 import React, { Suspense, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import OfflineStatus from "../offline/OfflineStatus";
 import {
   AppBar,
   Toolbar,
@@ -116,7 +117,7 @@ export default function AppShell() {
           <Box
             component="nav"
             aria-label="Main"
-            sx={{ display: { xs: "none", sm: "flex", md: "none" }, gap: 0.5, ml: "auto" }}
+            sx={{ display: { xs: "none", sm: "flex", md: "none" }, gap: 0.5 }}
           >
             {NAV_ITEMS.map(({ to, label, Icon, end }) => (
               <Tooltip key={to} title={label}>
@@ -125,6 +126,9 @@ export default function AppShell() {
                 </IconButton>
               </Tooltip>
             ))}
+          </Box>
+          <Box sx={{ ml: "auto", flexShrink: 0 }}>
+            <OfflineStatus />
           </Box>
         </Toolbar>
       </AppBar>
