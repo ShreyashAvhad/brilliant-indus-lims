@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     port: 5173,
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), "C:/Windows/Fonts"],
+      allow: [searchForWorkspaceRoot(process.cwd())],
     },
     proxy: {
       '/api': {

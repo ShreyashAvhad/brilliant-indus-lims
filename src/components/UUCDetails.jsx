@@ -6,16 +6,26 @@ import {
   Typography,
   MenuItem,
   Button,
-  Alert,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogContentText,
   DialogActions,
   Stack,
+  Chip,
+  CircularProgress,
+  Collapse,
+  Box,
+  IconButton,
+  Tooltip,
 } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
+import CloseIcon from "@mui/icons-material/Close";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import CollapseAlert from "./common/CollapseAlert";
 import axios from "axios";
+import { describeApiError } from "../utils/apiError";
+import InstrumentAutocomplete from "./InstrumentAutocomplete";
 import { ACCURACY_OPTIONS } from "../utils/accuracyOptions";
 import { getCertificateProfile } from "../utils/certificateProfile";
 import { resultLayout } from "../utils/resultTable";
@@ -41,7 +51,7 @@ import {
   coercePressureUnit,
 } from "../utils/pressureUnits";
 
-export default function UUCDetails({ form, setForm, onSearchMaster }) {
+export default function UUCDetails({ form, setForm, onSearchMaster, prefilledFields, onDismissPrefill }) {
   const [instrumentId, setInstrumentId] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -148,16 +158,17 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
     setRangeWarning(null);
   };
 
-  const fetchInstrument = async () => {
-    if (!instrumentId.trim()) {
-      setError("Please enter an Instrument ID");
+  const fetchInstrument = async (explicitId) => {
+    const lookup = String(typeof explicitId === "string" ? explicitId : instrumentId).trim();
+    if (!lookup) {
+      setError("Type an Instrument ID or name, then pick a match");
       return;
     }
     setLoading(true);
     setError("");
     try {
       const res = await axios.get(
-        `/api/instruments/${encodeURIComponent(instrumentId.trim())}`,
+        `/api/instruments/${encodeURIComponent(lookup)}`,
       );
       const inst = overrideFetchedUucTemplate(res.data);
       setForm((prev) => {
@@ -190,15 +201,16 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
       if (typeof onSearchMaster === "function") {
         onSearchMaster(inst.id);
       }
-    } catch {
-      setError("Instrument not found");
+    } catch (err) {
+      setError(
+        describeApiError(
+          err,
+          `No instrument matches “${lookup}”. Start typing an ID or description and pick from the list.`,
+        ),
+      );
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter") fetchInstrument();
   };
 
   const handleChange = (field) => (e) => {
@@ -230,58 +242,92 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
       ? [{ value: selectedPressureUnit, label: selectedPressureUnit }, ...PRESSURE_UNITS]
       : PRESSURE_UNITS;
 
+  const showLoaded = Boolean(
+    form.instrumentId && String(form.instrumentId).replace(/^U-?$/, "") && !loading && !error,
+  );
+
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Grid container spacing={1.5} alignItems="center">
+      <Grid container spacing={1.5} sx={{ alignItems: "center" }}>
         <Grid size={12}>
-          <Typography variant="subtitle1" fontWeight="bold">
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: "bold" }}>
             UUC Details
           </Typography>
         </Grid>
 
-        <Grid size={2}>
-          <TextField
-            label="Instrument ID"
-            placeholder="U101"
+        <Grid size={{ xs: 12, sm: 8, md: 7 }}>
+          <InstrumentAutocomplete
             value={instrumentId}
-            onChange={(e) => setInstrumentId(e.target.value.toUpperCase())}
-            onKeyDown={handleKeyDown}
-            fullWidth
-            size="small"
+            onInputChange={(v) => {
+              setInstrumentId(v);
+              if (error) setError("");
+            }}
+            onPick={(id) => fetchInstrument(id)}
           />
         </Grid>
-        <Grid size={2}>
+        <Grid size={{ xs: 12, sm: 4, md: 3 }}>
           <Button
             variant="contained"
-            startIcon={<SearchIcon />}
-            onClick={fetchInstrument}
+            startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <SearchIcon />}
+            onClick={() => fetchInstrument()}
             disabled={loading}
             fullWidth
-            sx={{ height: "40px" }}
+            sx={{ height: "40px", whiteSpace: "nowrap" }}
           >
-            Fetch Instrument
+            {loading ? "Fetching…" : "Fetch Instrument"}
           </Button>
         </Grid>
-        <Grid size={8} />
+        <Grid size={{ xs: 12, md: 2 }} sx={{ display: { xs: showLoaded ? "block" : "none", md: "block" } }}>
+          {showLoaded && (
+            <Chip
+              key={form.instrumentId}
+              className="bil-pop"
+              color="success"
+              size="small"
+              label={`Loaded ${form.instrumentId}`}
+              sx={{ fontWeight: 600 }}
+            />
+          )}
+        </Grid>
 
-        {error && (
-          <Grid size={12}>
-            <Alert severity="error" sx={{ py: 0 }}>
-              {error}
-            </Alert>
-          </Grid>
-        )}
+      </Grid>
 
-        <Grid size={3}>
+      {/* Outside the grid so the collapsed state takes no space. */}
+      <CollapseAlert open={Boolean(error)} severity="error" sx={{ py: 0, mt: 1.5 }} onClose={() => setError("")}>
+        {error}
+      </CollapseAlert>
+      <Collapse in={Boolean(prefilledFields?.length) && !error} unmountOnExit>
+        <Box sx={{ pt: 1.5, display: "flex", alignItems: "center", gap: 0.5 }} role="status">
+          <Chip
+            key={prefilledFields?.join("|")}
+            className="bil-hint"
+            icon={<AutoAwesomeOutlinedIcon />}
+            color="success"
+            variant="outlined"
+            size="small"
+            label={`Filled from instrument data: ${(prefilledFields || []).join(", ")} — edit any value if it differs`}
+            sx={{ fontWeight: 600, maxWidth: "100%", height: "auto", py: 0.25, "& .MuiChip-label": { whiteSpace: "normal" } }}
+          />
+          {onDismissPrefill && (
+            <Tooltip title="Dismiss">
+              <IconButton size="small" aria-label="Dismiss filled-from-instrument hint" onClick={onDismissPrefill}>
+                <CloseIcon fontSize="inherit" />
+              </IconButton>
+            </Tooltip>
+          )}
+        </Box>
+      </Collapse>
+
+      <Grid container spacing={1.5} sx={{ alignItems: "center", mt: 1.5 }}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <TextField
             label="Description of UUC"
             value={form.descriptionOfUUC}
             onChange={handleChange("descriptionOfUUC")}
             fullWidth
-            InputProps={{ readOnly: true }}
           />
         </Grid>
-        <Grid size={9}>
+        <Grid size={{ xs: 12, sm: 6, md: 9 }}>
           <TextField
             label="UUC Sub-type"
             value={form.uucSubType}
@@ -291,12 +337,12 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           />
         </Grid>
 
-        <Grid size={1}>
-          <Typography fontWeight="bold">Range:</Typography>
+        <Grid size={{ xs: 12, md: 1 }}>
+          <Typography sx={{ fontWeight: "bold" }}>Range:</Typography>
         </Grid>
         {isElectro ? (
           <>
-            <Grid size={5.5}>
+            <Grid size={{ xs: 12, sm: 6, md: 5.5 }}>
               <Stack spacing={0.25}>
                 {ELECTRO_RANGE_FIELDS.map((field) => (
                   <div
@@ -309,9 +355,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
                       value={form[field.minKey] ?? ""}
                       onChange={handleChange(field.minKey)}
                       size="small"
-                      sx={{ flex: 1, minWidth: 0 }}
-                      inputProps={{ "aria-label": field.minPlaceholder }}
-                    />
+                      sx={{ flex: 1, minWidth: 0 }} slotProps={{ htmlInput: { "aria-label": field.minPlaceholder } }}/>
                     <select
                       aria-label={`${field.label} unit`}
                       value={form[field.minUnitKey] || field.defaultUnit}
@@ -333,7 +377,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
                 ))}
               </Stack>
             </Grid>
-            <Grid size={5.5}>
+            <Grid size={{ xs: 12, sm: 6, md: 5.5 }}>
               <Stack spacing={0.25}>
                 {ELECTRO_RANGE_FIELDS.map((field) => (
                   <div
@@ -346,9 +390,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
                       value={form[field.maxKey] ?? ""}
                       onChange={handleChange(field.maxKey)}
                       size="small"
-                      sx={{ flex: 1, minWidth: 0 }}
-                      inputProps={{ "aria-label": field.maxPlaceholder }}
-                    />
+                      sx={{ flex: 1, minWidth: 0 }} slotProps={{ htmlInput: { "aria-label": field.maxPlaceholder } }}/>
                     <select
                       aria-label={`${field.label} unit`}
                       value={form[field.maxUnitKey] || field.defaultUnit}
@@ -373,7 +415,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           </>
         ) : (
           <>
-        <Grid size={isR14 ? 1.5 : 2}>
+        <Grid size={{ xs: isR14 ? 3.5 : 5.5, sm: isR14 ? 2 : 2.5, md: isR14 ? 1.5 : 2 }}>
           <TextField
             label="Min"
             type="number"
@@ -383,11 +425,10 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             disabled={lockRangeInputs}
             fullWidth
             size="small"
-            inputProps={{ min: 0 }}
           />
         </Grid>
         {isR14 ? (
-          <Grid size={1}>
+          <Grid size={{ xs: 2, sm: 1.5, md: 1 }}>
             <TextField
               label="Unit"
               select
@@ -409,9 +450,9 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           </Grid>
         ) : null}
         <Grid size={1}>
-          <Typography textAlign="center">–</Typography>
+          <Typography sx={{ textAlign: "center" }}>–</Typography>
         </Grid>
-        <Grid size={isR14 ? 1.5 : 2}>
+        <Grid size={{ xs: isR14 ? 3.5 : 5.5, sm: isR14 ? 2 : 2.5, md: isR14 ? 1.5 : 2 }}>
           <TextField
             label="Max"
             type="number"
@@ -420,12 +461,10 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             onBlur={handleRangeFieldBlur("rangeMax")}
             disabled={isR07}
             fullWidth
-            size="small"
-            inputProps={{ min: 0 }}
-          />
+            size="small" slotProps={{ htmlInput: { min: 0 } }}/>
         </Grid>
         {isR15 ? (
-          <Grid size={1.5}>
+          <Grid size={{ xs: 6, sm: 2, md: 1.5 }}>
             <TextField
               label="Unit"
               select
@@ -441,7 +480,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           </Grid>
         ) : null}
         {isR14 ? (
-          <Grid size={1}>
+          <Grid size={{ xs: 2, sm: 1.5, md: 1 }}>
             <TextField
               label="Unit"
               select
@@ -463,7 +502,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           </Grid>
         ) : null}
         {isR14 ? (
-          <Grid size={2}>
+          <Grid size={{ xs: 6, sm: 3, md: 2 }}>
             <TextField
               label="Test Voltage"
               value={form.test_voltage ?? "@5000V DC"}
@@ -475,7 +514,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
         ) : null}
           </>
         )}
-        <Grid size={2}>
+        <Grid size={{ xs: 12, sm: 2 }}>
           {isR08 ? (
             <TextField
               label="Unit"
@@ -495,12 +534,10 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             <TextField
               value={profile.uucUnit}
               fullWidth
-              size="small"
-              InputProps={{ readOnly: true }}
-            />
+              size="small" slotProps={{ input: { readOnly: true }, htmlInput: { "aria-label": "Range unit" } }}/>
           )}
         </Grid>
-        <Grid size={4}>
+        <Grid size={{ xs: 12, sm: 4 }}>
           <Button
             variant="contained"
             color="secondary"
@@ -512,7 +549,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
           </Button>
         </Grid>
 
-        <Grid size={3}>
+        <Grid size={{ xs: 8, sm: 3 }}>
           <TextField
             label="Resolution"
             type="number"
@@ -523,17 +560,15 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             size="small"
           />
         </Grid>
-        <Grid size={2}>
+        <Grid size={{ xs: 4, sm: 2 }}>
           <TextField
             value={isR08 ? selectedPressureUnit : profile.uucUnit}
             fullWidth
-            size="small"
-            InputProps={{ readOnly: true }}
-          />
+            size="small" slotProps={{ input: { readOnly: true }, htmlInput: { "aria-label": "Resolution unit" } }}/>
         </Grid>
-        <Grid size={7} />
+        <Grid size={{ sm: 7 }} sx={{ display: { xs: "none", sm: "block" } }} />
 
-        <Grid size={3}>
+        <Grid size={{ xs: 12, sm: 4, md: 3 }}>
           <TextField
             label="Make"
             value={form.make}
@@ -542,12 +577,12 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             size="small"
           />
         </Grid>
-        <Grid size={3}>
+        <Grid size={{ xs: 12, sm: 4, md: 3 }}>
           <TextField
             label="Accuracy"
             select
             value={form.accuracy}
-            onChange={handleChange("accuracy")}
+            onChange={(e) => setForm((prev) => ({ ...prev, accuracy: e.target.value, accuracyEdited: true }))}
             fullWidth
             size="small"
           >
@@ -558,7 +593,7 @@ export default function UUCDetails({ form, setForm, onSearchMaster }) {
             ))}
           </TextField>
         </Grid>
-        <Grid size={3}>
+        <Grid size={{ xs: 12, sm: 4, md: 3 }}>
           <TextField
             label="Idno./Srno."
             value={form.idNumber}

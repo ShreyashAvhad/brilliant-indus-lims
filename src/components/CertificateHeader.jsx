@@ -13,26 +13,24 @@ export default function CertificateHeader({ form, setForm }) {
 
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Grid container spacing={1.5} alignItems="center">
-        <Grid size={3}>
+      <Grid container spacing={1.5} sx={{ alignItems: "center" }}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <TextField
             label="Certificate No"
             value={form.certificateNo}
             onChange={handleChange('certificateNo')}
             fullWidth
-            InputProps={{ readOnly: true }}
           />
         </Grid>
-        <Grid size={4}>
+        <Grid size={{ xs: 12, sm: 6, md: 4 }}>
           <TextField
             label="ULR No"
             value={form.ulrNo}
             onChange={handleChange('ulrNo')}
             fullWidth
-            InputProps={{ readOnly: true }}
           />
         </Grid>
-        <Grid size={5}>
+        <Grid size={{ xs: 12, sm: 6, md: 5 }}>
           <DatePicker
             label="Date of Issue"
             value={form.dateOfIssue}
@@ -41,7 +39,7 @@ export default function CertificateHeader({ form, setForm }) {
           />
         </Grid>
 
-        <Grid size={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <DatePicker
             label="Date of Calibration"
             value={form.dateOfCalibration}
@@ -49,7 +47,7 @@ export default function CertificateHeader({ form, setForm }) {
             slotProps={{ textField: { fullWidth: true, size: 'small' } }}
           />
         </Grid>
-        <Grid size={4}>
+        <Grid size={{ xs: 12, sm: 6, md: 4 }}>
           <DatePicker
             label="Next Due Date"
             value={form.nextDueDate}
@@ -57,11 +55,11 @@ export default function CertificateHeader({ form, setForm }) {
             slotProps={{ textField: { fullWidth: true, size: 'small' } }}
           />
         </Grid>
-        <Grid size={2.5}>
-          <TextField label="Page No." value="1" fullWidth InputProps={{ readOnly: true }} />
+        <Grid size={{ xs: 6, sm: 3, md: 2.5 }}>
+          <TextField label="Page No." value="1" fullWidth slotProps={{ input: { readOnly: true } }}/>
         </Grid>
-        <Grid size={2.5}>
-          <TextField label="No. of Pages" value="1" fullWidth InputProps={{ readOnly: true }} />
+        <Grid size={{ xs: 6, sm: 3, md: 2.5 }}>
+          <TextField label="No. of Pages" value="1" fullWidth slotProps={{ input: { readOnly: true } }}/>
         </Grid>
       </Grid>
     </Paper>

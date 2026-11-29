@@ -6,13 +6,16 @@ import {
   DialogActions,
   TextField,
   Button,
-  Alert,
   Stack,
   Typography,
   Box,
 } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import axios from "axios";
+import { describeApiError } from "../../utils/apiError";
+import { refreshInstruments } from "../InstrumentAutocomplete";
+import { useNotify } from "../../context/NotifyContext";
+import CollapseAlert from "../common/CollapseAlert";
 
 export default function NewInstrumentDialog({ open, onClose }) {
   const [description, setDescription] = useState("");
@@ -20,6 +23,7 @@ export default function NewInstrumentDialog({ open, onClose }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [createdId, setCreatedId] = useState(null);
+  const notify = useNotify();
 
   const reset = () => {
     setDescription("");
@@ -35,7 +39,7 @@ export default function NewInstrumentDialog({ open, onClose }) {
 
   const handleSubmit = async () => {
     if (!description.trim()) {
-      setError("Description is required");
+      setError("Enter a description (e.g. PRESSURE GAUGE), then press Create.");
       return;
     }
     setLoading(true);
@@ -46,15 +50,22 @@ export default function NewInstrumentDialog({ open, onClose }) {
         sub_type: subType.trim(),
       });
       setCreatedId(res.data.id);
+      refreshInstruments();
     } catch (err) {
-      setError(err.response?.data?.error || "Failed to create instrument");
+      setError(`Couldn't create the instrument. ${describeApiError(err, "")} Fix that and press Create again.`);
     } finally {
       setLoading(false);
     }
   };
 
-  const copyId = () => {
-    if (createdId) navigator.clipboard.writeText(createdId);
+  const copyId = async () => {
+    if (!createdId) return;
+    try {
+      await navigator.clipboard.writeText(createdId);
+      notify(`Copied ${createdId}`, "success");
+    } catch {
+      notify(`Couldn't copy to the clipboard. Select ${createdId} and copy it manually.`, "warning");
+    }
   };
 
   return (
@@ -62,7 +73,7 @@ export default function NewInstrumentDialog({ open, onClose }) {
       <DialogTitle>New UUC Instrument</DialogTitle>
       <DialogContent>
         {createdId ? (
-          <Stack spacing={2} sx={{ mt: 1, alignItems: "center", textAlign: "center" }}>
+          <Stack spacing={2} className="bil-pop" sx={{ mt: 1, alignItems: "center", textAlign: "center" }}>
             <Typography>Instrument created successfully.</Typography>
             <Box
               sx={{
@@ -82,12 +93,12 @@ export default function NewInstrumentDialog({ open, onClose }) {
               Copy ID
             </Button>
             <Typography variant="caption" color="text.secondary">
-              Paste this ID into any row's "Description of UUC" cell to use it.
+              Type this ID (or its description) in a row&apos;s UUC ID or Description cell and pick it from the suggestions.
             </Typography>
           </Stack>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
-            {error && <Alert severity="error">{error}</Alert>}
+            <CollapseAlert open={Boolean(error)} severity="error">{error}</CollapseAlert>
             <TextField
               label="Description"
               placeholder="PRESSURE GAUGE"

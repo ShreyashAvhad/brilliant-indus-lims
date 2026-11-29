@@ -31,6 +31,8 @@ import {
 } from "../utils/resultTable";
 import { pickCmc, expandR08Rows, compoundCmcForReading, r09CmcForChannel, isR09Readings, r10Error, electroDisplayGroups, isMultimeterReadings, r12ReadingOf, r14ReadingOf, r15ReadingOf, isR15Readings, isR15Row, matchesR15UucId, isTachometerReadings, tachometerDisplayRows, isVernierReadings, vernierDisplayRows, isDimensionalUmReadings, dimensionalUmDisplayRows, isAngularReadings, angularDisplayRows, isD09Readings, d09DisplayRows, isRodReadings, rodDisplayRows, isD17Readings, d17DisplayRows, isTapeReadings, tapeDisplayRows, isD25Readings, d25DisplayRows, isUtgReadings, utgDisplayRows, isD42Readings, d42DisplayRows, isD18Readings, d18DisplayRows, isD20Readings, isD21Readings, isD22Readings, isD19Readings, isD31Readings, isD32Readings, isD41Readings, isD27Readings, isD37Readings, isD12Readings, isGaugeP01Readings, isTransmitterReadings, isThermalT02Readings, isLowResistanceReadings } from "../utils/readings";
 import { pressureUnitLabel, toBar } from "../utils/pressureUnits";
+import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
+import EmptyState from "./common/EmptyState";
 
 const cellHead = {
   fontWeight: "bold",
@@ -46,15 +48,12 @@ function ResultsShell({ children }) {
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
       <Typography
-        fontWeight="bold"
         gutterBottom
-        textAlign="center"
-        variant="subtitle1"
-      >
+        variant="subtitle1" sx={{ fontWeight: "bold", textAlign: "center" }}>
         CALIBRATION RESULTS
       </Typography>
       <TableContainer sx={{ overflowX: "auto" }}>
-        <Table size="small" sx={{ borderCollapse: "collapse" }}>
+        <Table size="small" sx={{ borderCollapse: "collapse", minWidth: 560 }}>
           {children}
         </Table>
       </TableContainer>
@@ -336,10 +335,10 @@ function PistolCaliperTable({ data }) {
   const right = points.slice(half);
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography fontWeight="bold" gutterBottom textAlign="center" variant="subtitle1">
+      <Typography gutterBottom variant="subtitle1" sx={{ fontWeight: "bold", textAlign: "center" }}>
         CALIBRATION RESULTS
       </Typography>
-      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, overflowX: "auto", "& > *": { minWidth: 280 } }}>
         {halfTable(points.slice(0, half))}
         {right.length > 0 ? halfTable(right) : <Box sx={{ width: "49%" }} />}
       </Box>
@@ -352,10 +351,10 @@ function FeelerGaugeTable({ data }) {
   const half = Math.ceil(points.length / 2);
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography fontWeight="bold" gutterBottom textAlign="center" variant="subtitle1">
+      <Typography gutterBottom variant="subtitle1" sx={{ fontWeight: "bold", textAlign: "center" }}>
         CALIBRATION RESULTS
       </Typography>
-      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, overflowX: "auto", "& > *": { minWidth: 280 } }}>
         <FeelerHalf points={points.slice(0, half)} />
         <FeelerHalf points={points.slice(half)} />
       </Box>
@@ -433,10 +432,10 @@ function RadiusGaugeTable({ data }) {
     const half = Math.ceil(list.length / 2);
     return (
       <Box sx={{ mb: 2 }}>
-        <Typography fontWeight="bold" textAlign="center" sx={{ mb: 0.5 }}>
+        <Typography sx={{ fontWeight: "bold", textAlign: "center", mb: 0.5 }}>
           {title}
         </Typography>
-        <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, overflowX: "auto", "& > *": { minWidth: 280 } }}>
           <FeelerHalf points={list.slice(0, half)} />
           {list.slice(half).length > 0 ? <FeelerHalf points={list.slice(half)} /> : <Box sx={{ width: "49%" }} />}
         </Box>
@@ -445,7 +444,7 @@ function RadiusGaugeTable({ data }) {
   };
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography fontWeight="bold" gutterBottom textAlign="center" variant="subtitle1">
+      <Typography gutterBottom variant="subtitle1" sx={{ fontWeight: "bold", textAlign: "center" }}>
         CALIBRATION RESULTS
       </Typography>
       {section("Internal Radius", data?.internalPoints)}
@@ -658,10 +657,10 @@ function TubularMicrometerTable({ data }) {
 function FilletWeldTable({ data }) {
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography fontWeight="bold" gutterBottom textAlign="center" variant="subtitle1">
+      <Typography gutterBottom variant="subtitle1" sx={{ fontWeight: "bold", textAlign: "center" }}>
         CALIBRATION RESULTS
       </Typography>
-      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, overflowX: "auto", "& > *": { minWidth: 280 } }}>
         <FilletQuadTable points={data.lengthPoints || []} />
         <FilletQuadTable points={data.anglePoints || []} />
       </Box>
@@ -1688,7 +1687,7 @@ function R09Table({ data, cmcValue }) {
   const payload = isR09Readings(data) ? data : { rh: [], temp: [] };
   const channel = (title, unit, rows, cmc) => (
     <Box sx={{ mb: 2 }}>
-      <Typography fontWeight="bold" sx={{ mb: 0.75 }}>
+      <Typography sx={{ fontWeight: "bold", mb: 0.75 }}>
         {title}
       </Typography>
       <TableContainer>
@@ -1736,7 +1735,7 @@ function R09Table({ data, cmcValue }) {
   );
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Typography fontWeight="bold" gutterBottom textAlign="center">
+      <Typography gutterBottom sx={{ fontWeight: "bold", textAlign: "center" }}>
         CALIBRATION RESULTS
       </Typography>
       {channel(
@@ -2068,12 +2067,15 @@ export default function CalibrationTable({ data, profile, uucData }) {
   if (!rows || rows.length === 0) {
     return (
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-        <Typography fontWeight="bold" gutterBottom textAlign="center">
+        <Typography gutterBottom sx={{ fontWeight: "bold", textAlign: "center" }}>
           CALIBRATION RESULTS
         </Typography>
-        <Typography variant="body2" color="text.secondary" textAlign="center">
-          Enter UUC range and accuracy to generate calibration data.
-        </Typography>
+        <EmptyState
+          dense
+          icon={<TableChartOutlinedIcon />}
+          title="No calibration points yet"
+          description="Enter the UUC range (min and max) and accuracy on the Instrument step to generate the calibration table."
+        />
       </Paper>
     );
   }

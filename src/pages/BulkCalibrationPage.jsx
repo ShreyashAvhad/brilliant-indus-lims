@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import dayjs from "dayjs";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import saveAs from "file-saver";
 import {
   Container,
@@ -22,23 +21,48 @@ import {
   DialogContent,
   DialogContentText,
   DialogActions,
+  Menu,
+  MenuItem,
+  ListItemIcon,
+  ListItemText,
+  Divider,
+  Chip,
+  LinearProgress,
+  Tooltip,
 } from "@mui/material";
-import { Link as RouterLink } from "react-router-dom";
-import { pdf } from "@react-pdf/renderer";
-import { PDFDocument } from "pdf-lib";
+import AddIcon from "@mui/icons-material/Add";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
+import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
+import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
+import BusinessOutlinedIcon from "@mui/icons-material/BusinessOutlined";
+import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
+import PrecisionManufacturingOutlinedIcon from "@mui/icons-material/PrecisionManufacturingOutlined";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
+import CloudDoneOutlinedIcon from "@mui/icons-material/CloudDoneOutlined";
+import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import CompanyLookupBar from "../components/bulk/CompanyLookupBar";
 import BulkRow from "../components/bulk/BulkRow";
+import { stickyCellSx } from "../components/bulk/stickyColumns";
 import NewCompanyDialog from "../components/bulk/NewCompanyDialog";
 import NewInstrumentDialog from "../components/bulk/NewInstrumentDialog";
 import NewMasterDialog from "../components/bulk/NewMasterDialog";
-import ExpandableLookupButton from "../components/bulk/ExpandableLookupButton";
-import { isRowEmpty, makeEmptyRow } from "../utils/emptyBulkRow";
+import { isRowEmpty } from "../utils/emptyBulkRow";
+import { serializeJob, deserializeJob } from "../utils/jobSerialization";
+import { useNotify } from "../context/NotifyContext";
 import { useBulkEntries } from "../hooks/useBulkEntries";
 import { buildBulkCertificates } from "../utils/buildBulkCertificates";
 import { collectBulkRangeWarnings } from "../utils/bulkRangeWarnings";
 import { incrementStringNumber } from "../utils/incrementStringNumber";
 import { QA_INJECT_CATEGORIES } from "../utils/qaInjectData";
-import SingleCertificateDocument from "../pdf/BulkCertificatesDocument";
+import AnimatedCount from "../components/common/AnimatedCount";
+import CollapseAlert from "../components/common/CollapseAlert";
+
+const SAVE_SHORTCUT =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")
+    ? "⌘S"
+    : "Ctrl+S";
+import { loadPdfRuntime } from "../pdf/pdfRuntime";
 
 const COLUMN_HEADERS = [
   "Sr. No",
@@ -134,13 +158,25 @@ export default function BulkCalibrationPage() {
     handleDeleteRow,
     handleLocationChange,
     injectQaCategory,
+    batchDetails,
+    setBatchDetails,
+    lastSavedAt,
+    restoredSession,
+    startNewJob,
+    dismissRestoredNotice,
   } = useBulkEntries();
+  const notify = useNotify();
+  const [addMenuAnchor, setAddMenuAnchor] = useState(null);
+  const [jobMenuAnchor, setJobMenuAnchor] = useState(null);
+  const [confirmNewJob, setConfirmNewJob] = useState(false);
+  const [progress, setProgress] = useState(null);
 
   const [newCompanyOpen, setNewCompanyOpen] = useState(false);
   const [newInstrumentOpen, setNewInstrumentOpen] = useState(false);
   const [newMasterOpen, setNewMasterOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [warningRows, setWarningRows] = useState([]);
+  const warningRowSet = useMemo(() => new Set(warningRows), [warningRows]);
   const [rangeReview, setRangeReview] = useState(null);
   const [showInjectModal, setShowInjectModal] = useState(false);
   const [submitAlert, setSubmitAlert] = useState(null);
@@ -149,15 +185,6 @@ export default function BulkCalibrationPage() {
   const [isClosing, setIsClosing] = useState(false);
   const previewUrlRef = useRef(null);
   const fileInputRef = useRef(null);
-  const [batchDetails, setBatchDetails] = useState({
-    startCertNo: "",
-    startUlrNo: "",
-    dateOfIssue: "",
-    letterDate: "",
-    srfNo: "",
-    srfDate: "",
-  });
-  // Hard-refresh the browser (Ctrl+Shift+R) after this fix so Vite drops the broken Fast Refresh state.
   const pdfCache = useRef(new Map());
   const renderJobs = useRef(new Map());
   const pdfGate = useRef({ active: 0, queue: [] });
@@ -180,32 +207,13 @@ export default function BulkCalibrationPage() {
   };
 
   const handleSaveJobFile = () => {
-    if (rows.length === 0) {
-      window.alert("No data to save!");
+    setJobMenuAnchor(null);
+    if (rows.length === 0 || rows.every(isRowEmpty)) {
+      notify("Nothing to save yet — add at least one instrument row.", "warning");
       return;
     }
 
-    const jobData = {
-      companyId: company.id || "",
-      companyName: company.name || "",
-      address: company.address || "",
-      letterDtd: batchDetails.letterDate || "",
-      srfNo: batchDetails.srfNo || "",
-      srfDtd: batchDetails.srfDate || "",
-      startingCertNo: batchDetails.startCertNo || "",
-      startingUlrNo: batchDetails.startUlrNo || "",
-      dateOfIssue: batchDetails.dateOfIssue || "",
-      rows: rows.map((row) => ({
-        ...row,
-        calDate: dateLabel(row.calDate),
-        dueDate: dateLabel(row.dueDate),
-        instrumentLoading: false,
-        masterLoading: false,
-        instrumentError: null,
-        masterError: null,
-        copyError: null,
-      })),
-    };
+    const jobData = serializeJob({ company, batchDetails, rows });
 
     const safeClientName = company.name
       ? company.name.replace(/[^a-zA-Z0-9]/g, "_")
@@ -217,7 +225,21 @@ export default function BulkCalibrationPage() {
 
     const blob = new Blob([JSON.stringify(jobData, null, 2)], { type: "application/json" });
     saveAs(blob, fileName);
+    notify(`Saved job file ${fileName}`, "success");
   };
+
+  const saveJobRef = useRef(handleSaveJobFile);
+  saveJobRef.current = handleSaveJobFile;
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (e.repeat) return;
+      saveJobRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const handleLoadJobFile = (event) => {
     const file = event.target.files?.[0];
@@ -227,51 +249,17 @@ export default function BulkCalibrationPage() {
     reader.onload = (e) => {
       try {
         const importedData = JSON.parse(e.target.result);
-
-        setCompany({
-          id: importedData.companyId || "",
-          name: importedData.companyName || "",
-          address: importedData.address || "",
-        });
-        setBatchDetails({
-          letterDate: importedData.letterDtd || "",
-          srfNo: importedData.srfNo || "",
-          srfDate: importedData.srfDtd || "",
-          startCertNo: importedData.startingCertNo || "",
-          startUlrNo: importedData.startingUlrNo || "",
-          dateOfIssue: importedData.dateOfIssue || "",
-        });
-
-        if (importedData.rows && Array.isArray(importedData.rows)) {
-          const loaded = importedData.rows
-            .filter((row) => row && typeof row === "object")
-            .map((row, index) => {
-              const calDate = row.calDate ? dayjs(row.calDate) : dayjs();
-              const dueDate = row.dueDate ? dayjs(row.dueDate) : calDate.add(1, "year");
-              return {
-                ...row,
-                key: index,
-                calDate: calDate.isValid() ? calDate : dayjs(),
-                dueDate: dueDate.isValid() ? dueDate : dayjs().add(1, "year"),
-                instrumentLoading: false,
-                masterLoading: false,
-                instrumentError: null,
-                masterError: null,
-                copyError: null,
-              };
-            });
-          if (loaded.length === 0 || !isRowEmpty(loaded[loaded.length - 1])) {
-            loaded.push(makeEmptyRow(loaded.length));
-          }
-          setRows(loaded);
-        }
+        const loaded = deserializeJob(importedData);
+        setCompany(loaded.company);
+        setBatchDetails(loaded.batchDetails);
+        if (loaded.rows) setRows(loaded.rows);
 
         event.target.value = null;
-        window.alert("Job file loaded successfully! Check dates before generating.");
+        notify("Job file loaded. Check the dates before generating.", "success");
       } catch (error) {
         console.error("Failed to parse Job File:", error);
         event.target.value = null;
-        window.alert("Invalid Job File format.");
+        notify("That file isn't a valid job file.", "error");
       }
     };
     reader.readAsText(file);
@@ -280,7 +268,7 @@ export default function BulkCalibrationPage() {
   const handleBulkInject = (category) => {
     const result = injectQaCategory(category);
     if (!result?.ok) {
-      window.alert(`Test data for ${category} coming soon!`);
+      notify(`Test data for ${category} coming soon.`, "info");
       return;
     }
     setShowInjectModal(false);
@@ -316,6 +304,7 @@ export default function BulkCalibrationPage() {
       const { certificates } = await buildBulkCertificates(companyNow, [row], shiftedBatch);
       const cert = certificates[0];
       if (!cert) return;
+      const { pdf, SingleCertificateDocument } = await loadPdfRuntime();
       const blob = await runWithLimit(pdfGate.current, () =>
         pdf(<SingleCertificateDocument cert={cert} />).toBlob(),
       );
@@ -333,7 +322,8 @@ export default function BulkCalibrationPage() {
     }
   };
 
-  const handleRowFocus = (currentRowIndex) => {
+  const rowFocusRef = useRef(null);
+  rowFocusRef.current = (currentRowIndex) => {
     const previousRowIndex = activeRowRef.current;
     const previousRow = rowsRef.current?.[previousRowIndex];
     if (
@@ -345,6 +335,12 @@ export default function BulkCalibrationPage() {
     }
     activeRowRef.current = currentRowIndex;
   };
+  // Stable identity so memoised BulkRows don't re-render on every page render.
+  const handleRowFocus = useCallback((index) => rowFocusRef.current(index), []);
+
+  useEffect(() => {
+    loadPdfRuntime().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!company?.id || !company?.name) return undefined;
@@ -366,13 +362,23 @@ export default function BulkCalibrationPage() {
         throw new Error("Fetch a company before submitting.");
       }
       const currentRows = rowsRef.current;
+      const { PDFDocument } = await loadPdfRuntime();
       const merged = await PDFDocument.create();
       const skipped = [];
       const indexes = [];
       for (let i = 0; i < currentRows.length; i += 1) {
         if (hasRowKey(currentRows[i]) && canPreviewRow(currentRows[i])) indexes.push(i);
       }
-      await Promise.all(indexes.map((index) => renderRowInBackground(index)));
+      let rendered = 0;
+      setProgress({ done: 0, total: indexes.length });
+      await Promise.all(
+        indexes.map((index) =>
+          renderRowInBackground(index).finally(() => {
+            rendered += 1;
+            setProgress({ done: rendered, total: indexes.length });
+          }),
+        ),
+      );
       let produced = 0;
       for (const i of indexes) {
         const row = currentRows?.[i];
@@ -417,6 +423,7 @@ export default function BulkCalibrationPage() {
       });
     } finally {
       setSubmitting(false);
+      setProgress(null);
     }
   };
 
@@ -459,14 +466,26 @@ export default function BulkCalibrationPage() {
 
   const showPreview = hasPreview && !isClosing;
 
+  const filledRows = rows.filter((row) => !isRowEmpty(row));
+  const matchedCount = filledRows.filter(
+    (row) => Array.isArray(row.masters) && row.masters.length > 0,
+  ).length;
+  const attentionCount = filledRows.filter(
+    (row) => row.instrumentError || row.masterError,
+  ).length;
+  const readyToGenerate = Boolean(company?.id && company?.name) && filledRows.length > 0;
+  const savedLabel = lastSavedAt
+    ? `Autosaved ${new Date(lastSavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : null;
+
   return (
     <Container
       maxWidth={false}
       sx={{
-        py: 3,
-        px: 4,
+        py: 2.5,
+        px: { xs: 2, md: 4 },
         ...(showPreview
-          ? { height: "100vh", display: "flex", flexDirection: "column" }
+          ? { height: "calc(100vh - 52px)", display: "flex", flexDirection: "column" }
           : {}),
       }}
     >
@@ -475,106 +494,184 @@ export default function BulkCalibrationPage() {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1.5,
           mb: 2,
           flexShrink: 0,
         }}
       >
-        <Typography variant="h5" fontWeight="bold">
-          {showPreview ? "Certificate Preview" : "Bulk Calibration Entries"}
-        </Typography>
-        <Button component={RouterLink} to="/" variant="outlined" size="small">
-          ← Back to Certificate
-        </Button>
+        <Box>
+          <Typography variant="h5" sx={{ fontWeight: "bold" }}>
+            {showPreview ? "Certificate Preview" : "Bulk Calibration Entries"}
+          </Typography>
+          {!showPreview && (
+            <Typography variant="body2" color="text.secondary">
+              Pick the customer, fill one row per instrument, then generate all certificates as one PDF.
+            </Typography>
+          )}
+        </Box>
+        {!showPreview && (
+          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+            {savedLabel && (
+              <Tooltip describeChild title={`Your work is saved in this browser automatically. Use “Job file → Save” (${SAVE_SHORTCUT}) to keep a copy or move it to another computer.`}>
+                <Chip
+                  key={savedLabel}
+                  className="bil-fade"
+                  size="small"
+                  variant="outlined"
+                  icon={<CloudDoneOutlinedIcon fontSize="small" />}
+                  label={savedLabel}
+                  tabIndex={0}
+                  sx={{ color: "text.secondary" }}
+                />
+              </Tooltip>
+            )}
+            <input
+              type="file"
+              accept=".json,application/json"
+              aria-label="Load job file"
+              ref={fileInputRef}
+              style={{ display: "none" }}
+              onChange={handleLoadJobFile}
+            />
+            <Tooltip describeChild title={`Load, save (${SAVE_SHORTCUT}) or start a new job`}>
+              <Button
+                variant="outlined"
+                size="small"
+                endIcon={<KeyboardArrowDownIcon />}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(jobMenuAnchor)}
+                onClick={(e) => setJobMenuAnchor(e.currentTarget)}
+              >
+                Job file
+              </Button>
+            </Tooltip>
+            <Menu
+              anchorEl={jobMenuAnchor}
+              open={Boolean(jobMenuAnchor)}
+              onClose={() => setJobMenuAnchor(null)}
+            >
+              <MenuItem
+                onClick={() => {
+                  setJobMenuAnchor(null);
+                  fileInputRef.current?.click();
+                }}
+              >
+                <ListItemIcon><FolderOpenOutlinedIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary="Load job file…" />
+              </MenuItem>
+              <MenuItem onClick={handleSaveJobFile}>
+                <ListItemIcon><SaveOutlinedIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary="Save job file" />
+                <Typography component="kbd" variant="caption" sx={{ ml: 2, color: "text.secondary" }}>
+                  {SAVE_SHORTCUT}
+                </Typography>
+              </MenuItem>
+              <Divider />
+              <MenuItem
+                onClick={() => {
+                  setJobMenuAnchor(null);
+                  setConfirmNewJob(true);
+                }}
+              >
+                <ListItemIcon><NoteAddOutlinedIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary="Start new job" secondary="Clears the current rows" />
+              </MenuItem>
+            </Menu>
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<AddIcon />}
+              endIcon={<KeyboardArrowDownIcon />}
+              onClick={(e) => setAddMenuAnchor(e.currentTarget)}
+            >
+              Add record
+            </Button>
+            <Menu
+              anchorEl={addMenuAnchor}
+              open={Boolean(addMenuAnchor)}
+              onClose={() => setAddMenuAnchor(null)}
+            >
+              <MenuItem
+                onClick={() => {
+                  setAddMenuAnchor(null);
+                  setNewCompanyOpen(true);
+                }}
+              >
+                <ListItemIcon><BusinessOutlinedIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary="New company" />
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setAddMenuAnchor(null);
+                  setNewInstrumentOpen(true);
+                }}
+              >
+                <ListItemIcon><SpeedOutlinedIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary="New UUC instrument" />
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setAddMenuAnchor(null);
+                  setNewMasterOpen(true);
+                }}
+              >
+                <ListItemIcon><PrecisionManufacturingOutlinedIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary="New master equipment" />
+              </MenuItem>
+            </Menu>
+            {import.meta.env.DEV && (
+              <Tooltip describeChild title="Developer only — hidden in production builds">
+                <Button
+                  type="button"
+                  variant="outlined"
+                  color="error"
+                  size="small"
+                  startIcon={<ScienceOutlinedIcon />}
+                  onClick={() => setShowInjectModal(true)}
+                >
+                  QA inject
+                </Button>
+              </Tooltip>
+            )}
+          </Stack>
+        )}
       </Box>
 
       <Box sx={{ display: hasPreview && !isClosing ? "none" : "block", width: "100%" }}>
-          <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-            <Stack
-              direction="row"
-              spacing={1.5}
-              sx={{ mb: 2 }}
-              alignItems="center"
-              flexWrap="wrap"
+          <CollapseAlert
+              open={Boolean(restoredSession)}
+              severity="info"
+              sx={{ mb: 2, flexWrap: { xs: "wrap", sm: "nowrap" }, "& .MuiAlert-action": { ml: { xs: 0, sm: "auto" } } }}
+              action={
+                <Stack direction="row" spacing={1}>
+                  <Button color="inherit" size="small" onClick={dismissRestoredNotice}>
+                    Keep
+                  </Button>
+                  <Button color="inherit" size="small" onClick={() => setConfirmNewJob(true)}>
+                    Start new job
+                  </Button>
+                </Stack>
+              }
             >
-              <Stack direction="row" spacing={0.75} alignItems="center">
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={() => setNewCompanyOpen(true)}
-                >
-                  New Company
-                </Button>
-                <ExpandableLookupButton label="companies" to="/lookup/companies" />
-              </Stack>
-              <Stack direction="row" spacing={0.75} alignItems="center">
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={() => setNewInstrumentOpen(true)}
-                >
-                  New UUC Instrument
-                </Button>
-                <ExpandableLookupButton
-                  label="UUC instruments"
-                  to="/lookup/instruments"
-                />
-                <Button
-                  type="button"
-                  variant="contained"
-                  size="small"
-                  onClick={() => setShowInjectModal(true)}
-                  sx={{
-                    bgcolor: "#c62828",
-                    fontWeight: 700,
-                    "&:hover": { bgcolor: "#b71c1c" },
-                  }}
-                >
-                  Inject All Instruments
-                </Button>
-              </Stack>
-              <Stack direction="row" spacing={0.75} alignItems="center">
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={() => setNewMasterOpen(true)}
-                >
-                  New Master Equipment
-                </Button>
-                <ExpandableLookupButton
-                  label="master equipment"
-                  to="/lookup/masters"
-                />
-              </Stack>
-              <Stack direction="row" spacing={0.75} alignItems="center">
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  ref={fileInputRef}
-                  style={{ display: "none" }}
-                  onChange={handleLoadJobFile}
-                />
-                <Button
-                  type="button"
-                  variant="contained"
-                  size="small"
-                  onClick={() => fileInputRef.current?.click()}
-                  sx={{ bgcolor: "#546e7a", fontWeight: 700, "&:hover": { bgcolor: "#455a64" } }}
-                >
-                  Load Job File
-                </Button>
-                <Button
-                  type="button"
-                  variant="contained"
-                  size="small"
-                  onClick={handleSaveJobFile}
-                  sx={{ bgcolor: "#00897b", fontWeight: 700, "&:hover": { bgcolor: "#00796b" } }}
-                >
-                  Save Job File
-                </Button>
-              </Stack>
-            </Stack>
+              Restored your unsaved job
+              {restoredSession?.savedAt
+                ? ` from ${new Date(restoredSession.savedAt).toLocaleString()}`
+                : ""}
+              {restoredSession?.company?.name ? ` for ${restoredSession.company.name}` : ""}.
+              Check the starting Cert/ULR numbers and dates before generating.
+          </CollapseAlert>
+          <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+            <Typography variant="overline" color="text.secondary" sx={{ display: "block", lineHeight: 1.5, mb: 1 }}>
+              1 · Customer
+            </Typography>
+            <CompanyLookupBar company={company} onCompanyChange={setCompany} />
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="overline" color="text.secondary" sx={{ display: "block", lineHeight: 1.5, mb: 1 }}>
+              2 · Batch details
+            </Typography>
             <Grid container spacing={1.5} sx={{ mb: 2 }}>
-              <Grid size={{ xs: 12, md: 4 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <TextField
                   label="Starting Cert No."
                   placeholder="26/3864"
@@ -584,7 +681,7 @@ export default function BulkCalibrationPage() {
                   size="small"
                 />
               </Grid>
-              <Grid size={{ xs: 12, md: 4 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <TextField
                   label="Starting ULR No."
                   placeholder="CC391126000003864F"
@@ -594,7 +691,7 @@ export default function BulkCalibrationPage() {
                   size="small"
                 />
               </Grid>
-              <Grid size={{ xs: 12, md: 4 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
                 <Box sx={{ display: "flex", flexDirection: "column" }}>
                   <Typography
                     component="label"
@@ -614,12 +711,11 @@ export default function BulkCalibrationPage() {
                 </Box>
               </Grid>
             </Grid>
-            <CompanyLookupBar company={company} onCompanyChange={setCompany} />
             <Stack
               direction={{ xs: "column", sm: "row" }}
               spacing={2}
-              alignItems={{ xs: "stretch", sm: "flex-end" }}
-              sx={{ mt: 2 }}
+              useFlexGap
+              sx={{ alignItems: { xs: "stretch", sm: "flex-end" }, flexWrap: { sm: "wrap", md: "nowrap" }, mt: 2 }}
             >
               <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 160 }}>
                 <Typography
@@ -677,22 +773,76 @@ export default function BulkCalibrationPage() {
           </Paper>
 
           <Paper variant="outlined" sx={{ p: 1 }}>
+            <Stack
+              direction="row"
+              spacing={1}
+              useFlexGap
+              sx={{ alignItems: "center", flexWrap: "wrap", px: 1, pt: 0.5, pb: 1 }}
+            >
+              <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.5, mr: 1 }}>
+                3 · Instruments
+              </Typography>
+              <Chip
+                size="small"
+                label={<><AnimatedCount value={filledRows.length} /> {filledRows.length === 1 ? "entry" : "entries"}</>}
+              />
+              <Chip
+                size="small"
+                color={matchedCount && matchedCount === filledRows.length ? "success" : "default"}
+                variant="outlined"
+                label={<><AnimatedCount value={matchedCount} /> with master</>}
+              />
+              {attentionCount > 0 && (
+                <Chip
+                  key={`attn-${attentionCount}`}
+                  className="bil-pop"
+                  size="small"
+                  color="warning"
+                  label={<><AnimatedCount value={attentionCount} /> need attention</>}
+                />
+              )}
+              <Box sx={{ flex: 1 }} />
+              <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", md: "block" } }}>
+                Tip: <kbd>Shift</kbd>+arrow keys move between cells · <kbd>Shift</kbd>+<kbd>Enter</kbd> generates · “Copy row n?” fills a row from the one above
+              </Typography>
+            </Stack>
             <datalist id="location-suggestions">
               {[...new Set(rows.map((row) => row?.location).filter(Boolean))].map((loc) => (
                 <option key={loc} value={loc} />
               ))}
             </datalist>
-            <TableContainer>
+            <TableContainer sx={{ maxHeight: "calc(100vh - 220px)", minHeight: 320 }}>
               <Table
+                stickyHeader
                 size="small"
                 sx={{ "& .MuiTableCell-root": { borderColor: "divider" } }}
               >
                 <TableHead>
                   <TableRow
-                    sx={{ "& th": { fontWeight: "bold", bgcolor: "action.hover" } }}
+                    sx={{
+                      "& th": {
+                        fontWeight: "bold",
+                        bgcolor: "#eef0f7",
+                        whiteSpace: "nowrap",
+                        zIndex: 3,
+                      },
+                      // pinned header cells sit above both the sticky header and pinned body cells
+                      "& th:nth-of-type(-n+2)": { zIndex: 4 },
+                    }}
                   >
-                    {COLUMN_HEADERS.map((h) => (
-                      <TableCell key={h}>{h}</TableCell>
+                    {COLUMN_HEADERS.map((h, i) => (
+                      <TableCell
+                        key={h}
+                        sx={
+                          i === 0
+                            ? { ...stickyCellSx("sr", "#eef0f7"), zIndex: 4 }
+                            : i === 1
+                              ? { ...stickyCellSx("desc", "#eef0f7"), zIndex: 4 }
+                              : undefined
+                        }
+                      >
+                        {h}
+                      </TableCell>
                     ))}
                   </TableRow>
                 </TableHead>
@@ -719,7 +869,7 @@ export default function BulkCalibrationPage() {
                         onLocationChange={handleLocationChange}
                         onRowFocus={handleRowFocus}
                         suggestedCopyRow={suggestedCopyRow}
-                        hasWarning={warningRows.includes(index)}
+                        hasWarning={warningRowSet.has(index)}
                       />
                     );
                   })}
@@ -732,37 +882,53 @@ export default function BulkCalibrationPage() {
                 display: "flex",
                 justifyContent: "flex-end",
                 alignItems: "center",
+                flexWrap: "wrap",
                 gap: 1.5,
                 mt: 2,
                 px: 1,
               }}
             >
-              <Button
-                type="button"
-                variant="contained"
-                onClick={() => setShowInjectModal(true)}
-                sx={{
-                  bgcolor: "#c62828",
-                  fontWeight: 700,
-                  "&:hover": { bgcolor: "#b71c1c" },
-                }}
-              >
-                Inject All Instruments
-              </Button>
-              <Button
-                id="bulk-submit-btn"
-                variant="contained"
-                onClick={handleSubmit}
-                disabled={submitting}
-              >
-                {submitting ? "Generating…" : "Submit"}
-              </Button>
+              {!readyToGenerate && !submitting && (
+                <Typography variant="caption" color="text.secondary">
+                  {!company?.id ? "Select a customer to enable generation" : "Add at least one instrument row"}
+                </Typography>
+              )}
+              {submitting && progress && (
+                <Box className="bil-fade" sx={{ width: 220 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Rendering {progress.done} / {progress.total} certificates…
+                  </Typography>
+                  <LinearProgress
+                    variant="determinate"
+                    value={progress.total ? (progress.done / progress.total) * 100 : 0}
+                  />
+                </Box>
+              )}
+              <Tooltip describeChild title={readyToGenerate && !submitting ? "Shortcut: Shift+Enter in any row" : ""}>
+                <span>
+                  <Button
+                    id="bulk-submit-btn"
+                    variant="contained"
+                    size="large"
+                    startIcon={<PictureAsPdfOutlinedIcon />}
+                    onClick={handleSubmit}
+                    disabled={submitting || !readyToGenerate}
+                  >
+                    {submitting ? "Generating…" : "Generate certificates"}
+                  </Button>
+                </span>
+              </Tooltip>
             </Box>
-            {submitAlert && (
-              <Alert severity={submitAlert.severity} sx={{ mt: 1.5, mx: 1 }}>
-                {submitAlert.message}
-              </Alert>
-            )}
+            <CollapseAlert
+              open={Boolean(submitAlert)}
+              severity={submitAlert?.severity || "info"}
+              sx={{ mt: 1.5, mx: 1 }}
+              onClose={() => setSubmitAlert(null)}
+            >
+              {submitAlert?.message}
+              {submitAlert?.severity === "error" &&
+                " Fix the rows marked as needing attention (or the customer), then press Generate certificates again."}
+            </CollapseAlert>
           </Paper>
 
           <NewCompanyDialog
@@ -778,6 +944,32 @@ export default function BulkCalibrationPage() {
             open={newMasterOpen}
             onClose={() => setNewMasterOpen(false)}
           />
+          <Dialog open={confirmNewJob} onClose={() => setConfirmNewJob(false)} maxWidth="xs" fullWidth>
+            <DialogTitle>Start a new job?</DialogTitle>
+            <DialogContent>
+              <DialogContentText>
+                This clears the customer, batch details and all {filledRows.length} instrument
+                row(s). Save a job file first if you want to keep them.
+              </DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setConfirmNewJob(false)}>Cancel</Button>
+              <Button
+                color="error"
+                variant="contained"
+                onClick={() => {
+                  setConfirmNewJob(false);
+                  pdfCache.current.clear();
+                  setWarningRows([]);
+                  setSubmitAlert(null);
+                  startNewJob();
+                  notify("Started a new job.", "success");
+                }}
+              >
+                Clear and start new
+              </Button>
+            </DialogActions>
+          </Dialog>
           <Dialog open={showInjectModal} onClose={() => setShowInjectModal(false)} maxWidth="sm" fullWidth>
             <DialogTitle>QA Bulk Test Injection</DialogTitle>
             <DialogContent>
@@ -860,6 +1052,7 @@ export default function BulkCalibrationPage() {
             </Button>
           </Stack>
           <iframe
+            className="bil-enter"
             src={`${pdfUrl}#toolbar=0&navpanes=0`}
             type="application/pdf"
             title="Certificate Preview"

@@ -6,6 +6,14 @@ const MIN_CHARS = 3;
 const MAX_RESULTS = 5;
 
 let companiesPromise = null;
+const listeners = new Set();
+
+/** Drop the cached list (e.g. after creating a company) and reload every mounted picker. */
+export function refreshCompanies() {
+  companiesPromise = null;
+  listeners.forEach((fn) => fn());
+}
+
 function loadCompanies() {
   if (!companiesPromise) {
     companiesPromise = axios
@@ -58,6 +66,7 @@ function rank(company, q) {
 }
 
 export default function CompanyAutocomplete({
+  id,
   value,
   onSelect,
   searchBy = "id",
@@ -68,10 +77,25 @@ export default function CompanyAutocomplete({
   const [input, setInput] = useState("");
   const [loadError, setLoadError] = useState("");
 
+  const [reloadTick, setReloadTick] = useState(0);
   useEffect(() => {
+    setLoadError("");
     loadCompanies()
       .then(setCompanies)
-      .catch(() => setLoadError("Could not load companies"));
+      .catch((err) => {
+        const serverMsg = err?.response?.data?.error;
+        setLoadError(
+          serverMsg
+            ? `Couldn't load companies: ${serverMsg}`
+            : "Couldn't reach the server to load companies. Is the backend running?",
+        );
+      });
+  }, [reloadTick]);
+
+  useEffect(() => {
+    const reload = () => setReloadTick((n) => n + 1);
+    listeners.add(reload);
+    return () => listeners.delete(reload);
   }, []);
 
   const selected = companies.find((c) => c.id === value) || null;
@@ -96,6 +120,7 @@ export default function CompanyAutocomplete({
 
   return (
     <Autocomplete
+      id={id}
       size="small"
       fullWidth
       freeSolo
@@ -123,7 +148,7 @@ export default function CompanyAutocomplete({
       noOptionsText={
         q.length < MIN_CHARS ? `Type at least ${MIN_CHARS} characters` : "No matching company"
       }
-      PopperComponent={WidePopper}
+      slots={{ popper: WidePopper }}
       sx={{ minWidth: 200 }}
       renderOption={(props, o) => {
         const { key, ...rest } = props;
@@ -149,7 +174,29 @@ export default function CompanyAutocomplete({
           label={label}
           placeholder={byName ? "Type 3+ letters of the name" : "Type 3+ letters of ID or name"}
           error={Boolean(loadError)}
-          helperText={loadError || undefined}
+          helperText={
+            loadError ? (
+              <>
+                {loadError}{" "}
+                <Box
+                  component="button"
+                  type="button"
+                  onClick={() => setReloadTick((n) => n + 1)}
+                  sx={{
+                    border: 0,
+                    p: 0,
+                    background: "none",
+                    color: "primary.main",
+                    textDecoration: "underline",
+                    cursor: "pointer",
+                    font: "inherit",
+                  }}
+                >
+                  Retry
+                </Box>
+              </>
+            ) : undefined
+          }
         />
       )}
     />

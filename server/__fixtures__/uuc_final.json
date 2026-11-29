@@ -1,0 +1,210 @@
+{
+  "U-P01": [
+    {
+      "Sr. No.": 55,
+      "remark": "U-P01",
+      "Description of UUC": "Digital Pressure Gauge (Hydraulic Pressure)",
+      "Parameter": null,
+      "Range Min": "0",
+      "Range Max": 35,
+      "Unit": "bar",
+      "CMC min": "0.1",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P03",
+      "Result Used": "R-08"
+    },
+    {
+      "Sr. No.": 56,
+      "remark": "U-P01",
+      "Description of UUC": "Digital Pressure Gauge (Hydraulic Pressure)",
+      "Parameter": null,
+      "Range Min": "35",
+      "Range Max": 350,
+      "Unit": "bar",
+      "CMC min": "0.4",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P04",
+      "Result Used": "R-08"
+    },
+    {
+      "Sr. No.": 57,
+      "remark": "U-P01",
+      "Description of UUC": "Digital Pressure Gauge (Hydraulic Pressure)",
+      "Parameter": null,
+      "Range Min": "350",
+      "Range Max": 600,
+      "Unit": "bar",
+      "CMC min": "0.6",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P05",
+      "Result Used": "R-08"
+    },
+    {
+      "Sr. No.": 58,
+      "remark": "U-P01",
+      "Description of UUC": "Digital Pressure Gauge (Hydraulic Pressure)",
+      "Parameter": null,
+      "Range Min": "600",
+      "Range Max": 1000,
+      "Unit": "bar",
+      "CMC min": "1",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P06",
+      "Result Used": "R-08"
+    }
+  ],
+  "U-P06": [
+    {
+      "Sr. No.": 75,
+      "remark": "U-P06",
+      "Description of UUC": "Digital Pressure Gauge (Pneumatic Pressure)",
+      "Parameter": null,
+      "Range Min": "-0.96",
+      "Range Max": 0,
+      "Unit": "bar",
+      "CMC min": "0.0082",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P01",
+      "Result Used": "R-08"
+    },
+    {
+      "Sr. No.": 76,
+      "remark": "U-P06",
+      "Description of UUC": "Digital Pressure Gauge (Pneumatic Pressure)",
+      "Parameter": null,
+      "Range Min": "0",
+      "Range Max": 40,
+      "Unit": "bar",
+      "CMC min": "0.4",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P02",
+      "Result Used": "R-08"
+    }
+  ],
+  "U-P09": [
+    {
+      "Sr. No.": 80,
+      "remark": "U-P09",
+      "Description of UUC": "Pressure Switch (Pneumatic Pressure)",
+      "Parameter": null,
+      "Range Min": "0",
+      "Range Max": 40,
+      "Unit": "bar",
+      "CMC min": "0.4",
+      "CMC max": null,
+      "CMC UNIT": "bar",
+      "Master Used": "M-P02",
+      "Result Used": "R-08"
+    }
+  ],
+  "U-T01": [
+    {
+      "Sr. No.": 82,
+      "remark": "U-T01",
+      "Description of UUC": "Digital Thermohygrometer",
+      "Parameter": null,
+      "Range Min": "35",
+      "Range Max": 90,
+      "Unit": "°C",
+      "CMC min": "1.21",
+      "CMC max": null,
+      "CMC UNIT": "°C",
+      "Master Used": "M-T12",
+      "Result Used": "R-09"
+    },
+    {
+      "Sr. No.": 83,
+      "remark": "U-T01",
+      "Description of UUC": "Digital Thermohygrometer",
+      "Parameter": null,
+      "Range Min": "25",
+      "Range Max": 40,
+      "Unit": "%RH",
+      "CMC min": "2.96",
+      "CMC max": null,
+      "CMC UNIT": "%RH",
+      "Master Used": "M-T12",
+      "Result Used": "R-09"
+    }
+  ],
+  "U-A02": [
+    {
+      "Sr. No.": 2,
+      "remark": "U-A02",
+      "Description of UUC": "Tachometer- Non Contact Type",
+      "Parameter": null,
+      "Range Min": "100",
+      "Range Max": 1000,
+      "Unit": "RPM",
+      "CMC min": "2",
+      "CMC max": null,
+      "CMC UNIT": "RPM",
+      "Master Used": "M-A01",
+      "Result Used": "R-01"
+    },
+    {
+      "Sr. No.": 3,
+      "remark": "U-A02",
+      "Description of UUC": "Tachometer- Non Contact Type",
+      "Parameter": null,
+      "Range Min": "1000",
+      "Range Max": 5000,
+      "Unit": "RPM",
+      "CMC min": "2.45",
+      "CMC max": null,
+      "CMC UNIT": "RPM",
+      "Master Used": "M-A01",
+      "Result Used": "R-01"
+    },
+    {
+      "Sr. No.": 4,
+      "remark": "U-A02",
+      "Description of UUC": "Tachometer- Non Contact Type",
+      "Parameter": null,
+      "Range Min": "5000",
+      "Range Max": 45000,
+      "Unit": "RPM",
+      "CMC min": "17.5",
+      "CMC max": null,
+      "CMC UNIT": "RPM",
+      "Master Used": "M-A01",
+      "Result Used": "R-01"
+    },
+    {
+      "Sr. No.": 5,
+      "remark": "U-A02",
+      "Description of UUC": "Tachometer- Non Contact Type",
+      "Parameter": null,
+      "Range Min": "45000",
+      "Range Max": 90000,
+      "Unit": "RPM",
+      "CMC min": "17.7",
+      "CMC max": null,
+      "CMC UNIT": "RPM",
+      "Master Used": "M-A01",
+      "Result Used": "R-01"
+    }
+  ],
+  "U-D03": [
+    {
+      "Sr. No.": 8,
+      "remark": "U-D03",
+      "Description of UUC": "Digital Vernier Caliper",
+      "Parameter": null,
+      "Range Min": "0",
+      "Range Max": 600,
+      "Unit": "mm",
+      "CMC min": "13.5",
+      "CMC max": null,
+      "CMC UNIT": "µm",
+      "Master Used": "M-D01; M-D07",
+      "Result Used": "R-02"
+    }
+  ]
+}

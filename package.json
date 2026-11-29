@@ -8,7 +8,8 @@
     "build": "vite build",
     "server": "node server/index.js",
     "start": "concurrently \"npm run server\" \"npm run dev\"",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
@@ -23,7 +24,6 @@
     "@react-pdf/renderer": "^4.6.1",
     "@supabase/supabase-js": "^2.119.2",
     "axios": "^1.18.1",
-    "better-sqlite3": "^12.11.1",
     "cors": "^2.8.6",
     "dayjs": "^1.11.21",
     "express": "^5.2.1",
@@ -36,6 +36,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^10.0.4",
-    "vite": "^8.1.5"
+    "vite": "^8.1.5",
+    "vitest": "^5.1.2"
   }
 }

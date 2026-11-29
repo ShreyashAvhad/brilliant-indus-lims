@@ -42,7 +42,7 @@ export default function NewMasterDialog({ open, onClose }) {
     setFields((prev) => {
       const next = { ...prev, [field]: value };
       if (!rangeTextTouched && (field === "rangeMin" || field === "rangeMax")) {
-        next.rangeText = `${next.rangeMin || 0}-${next.rangeMax || 0} bar`;
+        next.rangeText = `${next.rangeMin || 0} to ${next.rangeMax || 0} bar`;
       }
       return next;
     });
@@ -119,7 +119,8 @@ export default function NewMasterDialog({ open, onClose }) {
               Copy ID
             </Button>
             <Typography variant="caption" color="text.secondary">
-              This master is now available for auto-matching against UUC ranges.
+              Saved to the master list. It will be used for matching once a UUC&apos;s
+              master_used references {createdId}.
             </Typography>
           </Stack>
         ) : (

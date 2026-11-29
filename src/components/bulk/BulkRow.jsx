@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
   TableRow,
   TableCell,
@@ -17,6 +17,10 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { ACCURACY_OPTIONS } from "../../utils/accuracyOptions";
 import { mappedMasters } from "../../utils/mappedMasters";
+import { isMasterExpired } from "../../utils/masterDue";
+import { useNotify } from "../../context/NotifyContext";
+import { stickyCellSx } from "./stickyColumns";
+import InstrumentAutocomplete from "../InstrumentAutocomplete";
 import {
   POINT_COUNT_OPTIONS,
   authorizedLimits,
@@ -56,6 +60,7 @@ import {
 } from "../../utils/pressureUnits";
 
 const cellSx = { verticalAlign: "top", p: 0.5 };
+
 
 function formatUucId(raw) {
   let rawValue = String(raw ?? "").toUpperCase();
@@ -419,6 +424,27 @@ function ElectroRangeStack({ row, patchRow, side, onBlur, rowIndex }) {
   );
 }
 
+function MasterChip({ master, index, calDate }) {
+  const expired = isMasterExpired(master, calDate);
+  const title = [
+    master.name || master.id_no || "",
+    master.due_date ? `Due ${master.due_date}` : "",
+    expired ? "Calibration of this master is overdue for the selected cal date" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <Tooltip describeChild title={title}>
+      <Chip
+        size="small"
+        color={expired ? "error" : "success"}
+        variant={expired ? "outlined" : "filled"}
+        label={`${master.id_no || master.name || `Master ${index + 1}`}${expired ? " · overdue" : ""}`}
+      />
+    </Tooltip>
+  );
+}
+
 function MasterCell({ row }) {
   if (row.masterLoading) return <CircularProgress size={16} />;
   const masters = Array.isArray(row.masters) && row.masters.length
@@ -426,29 +452,32 @@ function MasterCell({ row }) {
     : mappedMasters(row.masterMatch);
   if (masters.length > 0) {
     return (
-      <Stack spacing={0.5} alignItems="flex-start">
+      <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
         {masters.map((master, index) => (
-          <Tooltip
+          <MasterChip
             key={master.id || master.id_no || index}
-            title={master.name || master.id_no || ""}
-          >
-            <Chip
-              size="small"
-              color="success"
-              label={master.id_no || master.name || `Master ${index + 1}`}
-            />
-          </Tooltip>
+            master={master}
+            index={index}
+            calDate={row.calDate}
+          />
         ))}
       </Stack>
     );
   }
   if (row.masterError) {
-    return <Chip size="small" color="warning" label={row.masterError} />;
+    const hint = /no master/i.test(row.masterError)
+      ? "No master is mapped to this UUC for the entered range. Check the range and UUC ID, or add the mapping in uuc_final."
+      : "The master lookup failed. Check that the API is running, then re-enter the range to retry.";
+    return (
+      <Tooltip title={hint}>
+        <Chip size="small" color="warning" label={row.masterError} className="bil-pop" tabIndex={0} aria-label={`${row.masterError}. ${hint}`} />
+      </Tooltip>
+    );
   }
   return null;
 }
 
-export default function BulkRow({
+function BulkRow({
   index,
   row,
   patchRow,
@@ -465,6 +494,19 @@ export default function BulkRow({
   suggestedCopyRow,
   hasWarning = false,
 }) {
+  const notify = useNotify();
+  const pickedIdRef = useRef("");
+  const pickInstrument = (id, option) => {
+    const exactValue = formatUucId(id);
+    pickedIdRef.current = exactValue;
+    patchRow(row.key, {
+      instrumentId: exactValue,
+      uuc_id: exactValue,
+      ...(option?.description ? { descriptionOfUUC: option.description } : {}),
+    });
+    onInstrumentBlur?.(row.key, exactValue);
+  };
+  const stickyBg = hasWarning ? "#ffebee" : "#fff";
   const set = (field) => (e) => patchRow(row.key, { [field]: e.target.value });
   const cmcLabel = [row.cmc || row.cmc_min, row.cmc_unit].filter(Boolean).join(" ");
   const feelerInputRefs = useRef([]);
@@ -613,7 +655,7 @@ export default function BulkRow({
                   const num = Number(raw);
                   if (!Number.isFinite(num) || num === 0) return;
                   if (num < manualPoints.low || num > manualPoints.high) {
-                    window.alert(manualPoints.message);
+                    notify(manualPoints.message, "warning");
                     const newPoints = [...points];
                     newPoints[idx] = num > manualPoints.high ? manualPoints.highText : manualPoints.lowText;
                     savePoints(newPoints);
@@ -959,7 +1001,7 @@ export default function BulkRow({
       <TableCell colSpan={2} sx={{ ...cellSx, minWidth: 180 }}>
         <Stack spacing={0.5}>
           {rods.map((rod, rodIndex) => (
-            <Stack key={rodIndex} direction="row" spacing={0.5} alignItems="center">
+            <Stack key={rodIndex} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
               <TextField
                 variant="standard"
                 type="number"
@@ -1071,7 +1113,7 @@ export default function BulkRow({
               />
             </Stack>
           ) : (
-            <Stack direction="row" spacing={0.5} alignItems="center">
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
               <TextField
                 variant="standard"
                 type="number"
@@ -1082,7 +1124,7 @@ export default function BulkRow({
                 fullWidth
                 size="small"
                 sx={{ flex: 1, minWidth: 56 }}
-                slotProps={{ htmlInput: gridData(index, COL.range) }}
+                slotProps={{ htmlInput: { "aria-label": "Range Min", ...gridData(index, COL.range) } }}
               />
               <TextField
                 variant="standard"
@@ -1140,7 +1182,7 @@ export default function BulkRow({
               />
             </Stack>
           ) : (
-            <Stack direction="row" spacing={0.5} alignItems="center">
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
               <TextField
                 variant="standard"
                 type="number"
@@ -1150,7 +1192,7 @@ export default function BulkRow({
                 disabled={isR07}
                 fullWidth
                 size="small"
-                slotProps={{ htmlInput: gridData(index, COL.range + 1) }}
+                slotProps={{ htmlInput: { "aria-label": "Range Max", ...gridData(index, COL.range + 1) } }}
               />
               {row.unit ? (
                 <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
@@ -1167,6 +1209,8 @@ export default function BulkRow({
   return (
     <TableRow
       hover
+      className="bil-fade"
+      style={{ animationDelay: `${Math.min(index, 12) * 18}ms` }}
       onFocus={() => onRowFocus?.(index)}
       onKeyDownCapture={handleGridKeyDown}
       sx={
@@ -1175,11 +1219,15 @@ export default function BulkRow({
               backgroundColor: "#ffebee",
               boxShadow: "inset 0 0 0 2px #d32f2f",
               "&:hover": { backgroundColor: "#ffcdd2" },
+              "&:hover > td:nth-of-type(-n+2)": { bgcolor: "#ffcdd2" },
             }
-          : undefined
+          : {
+              // pinned cells are opaque, so give them the row's hover tint explicitly
+              "&:hover > td:nth-of-type(-n+2)": { bgcolor: "#f5f6fa" },
+            }
       }
     >
-      <TableCell sx={{ ...cellSx, textAlign: "center", fontWeight: "bold" }}>
+      <TableCell sx={{ ...cellSx, ...stickyCellSx("sr", stickyBg), textAlign: "center", fontWeight: "bold" }}>
         <span
           tabIndex={-1}
           {...gridData(index, COL.sr)}
@@ -1189,56 +1237,61 @@ export default function BulkRow({
         </span>
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 180 }}>
+      <TableCell sx={{ ...cellSx, ...stickyCellSx("desc", stickyBg) }}>
         <Stack spacing={1}>
-          <TextField
-            variant="standard"
-            placeholder="Description of UUC"
+          <InstrumentAutocomplete
+            compact
             value={row.descriptionOfUUC || ""}
-            onChange={(e) =>
-              patchRow(row.key, { descriptionOfUUC: e.target.value })
-            }
-            fullWidth
-            size="small"
-            slotProps={{ htmlInput: {
-              "aria-label": "Description of UUC",
-              ...gridData(index, COL.description),
-            } }}
+            onInputChange={(v) => patchRow(row.key, { descriptionOfUUC: v })}
+            onPick={(id, option) => {
+              if (option) pickInstrument(id, option);
+            }}
+            placeholder="Description of UUC"
+            ariaLabel="Description of UUC"
+            htmlInputProps={gridData(index, COL.description)}
           />
-          <TextField
-            variant="standard"
-            placeholder="e.g. U-A01"
+          <InstrumentAutocomplete
+            compact
             value={row.instrumentId || row.uuc_id || "U-"}
-            onChange={(e) => {
-              const rawValue = formatUucId(e.target.value);
+            queryFrom={(v) => (/^U-?$/i.test(String(v).trim()) ? "" : v)}
+            onInputChange={(v) => {
+              pickedIdRef.current = "";
+              const rawValue = formatUucId(v);
               patchRow(row.key, { instrumentId: rawValue, uuc_id: rawValue });
+            }}
+            onPick={(id, option, event) => {
+              if (option) {
+                pickInstrument(id, option);
+                return;
+              }
+              // Enter on typed text: blur, which runs the lookup exactly as before.
+              if (event?.target instanceof HTMLInputElement) event.target.blur();
             }}
             onBlur={(e) => {
               const exactValue = formatUucId(e.target.value);
               patchRow(row.key, { instrumentId: exactValue, uuc_id: exactValue });
-              if (exactValue && exactValue !== "U-") {
+              if (exactValue && exactValue !== "U-" && exactValue !== pickedIdRef.current) {
                 onInstrumentBlur?.(row.key, exactValue);
               }
             }}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey) return;
-              e.preventDefault();
-              e.target.blur();
-            }}
-            fullWidth
-            size="small"
-            slotProps={{ htmlInput: {
-              "aria-label": "UUC ID",
-              style: { fontSize: 12, color: "#6b7280" },
+            placeholder="e.g. U-A01"
+            ariaLabel="UUC ID"
+            htmlInputProps={{
+              style: { fontSize: 12, color: "#5f6672" },
               ...gridData(index, COL.uucId),
-            } }}
+            }}
           />
         </Stack>
         {row.instrumentLoading && (
-          <Typography variant="caption" color="text.secondary">Looking up…</Typography>
+          <Typography variant="caption" color="text.secondary" className="bil-fade" sx={{ display: "block" }} role="status">
+            Looking up…
+          </Typography>
         )}
         {!row.instrumentLoading && row.instrumentError && (
-          <Typography variant="caption" color="error">{row.instrumentError}</Typography>
+          <Typography variant="caption" color="error" className="bil-fade" sx={{ display: "block" }} role="alert">
+            {row.instrumentError}
+            {/not found/i.test(row.instrumentError) ? " — type part of the name and pick a suggestion." : ""}
+          </Typography>
         )}
         {!row.instrumentLoading && !row.instrumentError && row.uucSubType && (
           <Typography variant="caption" color="text.secondary">
@@ -1254,7 +1307,7 @@ export default function BulkRow({
           onChange={set("make")}
           fullWidth
           size="small"
-          slotProps={{ htmlInput: gridData(index, COL.make) }}
+          slotProps={{ htmlInput: { "aria-label": "Make", ...gridData(index, COL.make) } }}
         />
       </TableCell>
 
@@ -1320,7 +1373,7 @@ export default function BulkRow({
             disabled={lockRangeAndLc}
             fullWidth
             size="small"
-            slotProps={{ htmlInput: gridData(index, COL.lc) }}
+            slotProps={{ htmlInput: { "aria-label": "Least count", ...gridData(index, COL.lc) } }}
           />
         )}
       </TableCell>
@@ -1334,7 +1387,7 @@ export default function BulkRow({
           onBlur={() => onReadingInputsBlur?.(row.key)}
           fullWidth
           size="small"
-          slotProps={{ select: { SelectDisplayProps: gridData(index, COL.accuracy) } }}
+          slotProps={{ select: { SelectDisplayProps: { "aria-label": "Accuracy", ...gridData(index, COL.accuracy) } } }}
         >
           {ACCURACY_OPTIONS.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
@@ -1354,7 +1407,7 @@ export default function BulkRow({
           }
           fullWidth
           size="small"
-          slotProps={{ select: { SelectDisplayProps: gridData(index, COL.points) } }}
+          slotProps={{ select: { SelectDisplayProps: { "aria-label": "Points", ...gridData(index, COL.points) } } }}
         >
           {POINT_COUNT_OPTIONS.map((opt) => (
             <MenuItem key={opt.value} value={opt.value}>
@@ -1371,7 +1424,7 @@ export default function BulkRow({
           onChange={set("idNo")}
           fullWidth
           size="small"
-          slotProps={{ htmlInput: gridData(index, COL.idNo) }}
+          slotProps={{ htmlInput: { "aria-label": "Id No.", ...gridData(index, COL.idNo) } }}
         />
       </TableCell>
 
@@ -1384,7 +1437,7 @@ export default function BulkRow({
               variant: "standard",
               size: "small",
               fullWidth: true,
-              slotProps: { htmlInput: gridData(index, COL.calDate) },
+              slotProps: { htmlInput: { "aria-label": "Cal date", ...gridData(index, COL.calDate) } },
             },
           }}
         />
@@ -1399,7 +1452,7 @@ export default function BulkRow({
               variant: "standard",
               size: "small",
               fullWidth: true,
-              slotProps: { htmlInput: gridData(index, COL.dueDate) },
+              slotProps: { htmlInput: { "aria-label": "Due date", ...gridData(index, COL.dueDate) } },
             },
           }}
         />
@@ -1407,7 +1460,7 @@ export default function BulkRow({
 
       <TableCell sx={{ ...cellSx, textAlign: "center", minWidth: 90 }}>
         {row.result_used || row.uucData?.result_used ? (
-          <Stack spacing={0.5} alignItems="center">
+          <Stack spacing={0.5} sx={{ alignItems: "center" }}>
             <Chip
               size="small"
               variant="outlined"
@@ -1468,15 +1521,15 @@ export default function BulkRow({
             onChange={set("copyFromIndex")}
             size="small"
             sx={{ width: 56 }}
-            slotProps={{ htmlInput: gridData(index, COL.copyFrom) }}
+            slotProps={{ htmlInput: { "aria-label": "Copy from row number", ...gridData(index, COL.copyFrom) } }}
           />
-          <Tooltip title="Copy row">
-            <IconButton size="small" onClick={() => onCopyRow(row.key)}>
+          <Tooltip title="Copy from row #">
+            <IconButton size="small" aria-label={`Copy the row number entered into row ${index + 1}`} onClick={() => onCopyRow(row.key)}>
               <ContentCopyIcon fontSize="inherit" />
             </IconButton>
           </Tooltip>
           <Tooltip title="Delete row">
-            <IconButton size="small" color="error" onClick={() => onDeleteRow(row.key)}>
+            <IconButton size="small" color="error" aria-label={`Delete row ${index + 1}`} onClick={() => onDeleteRow(row.key)}>
               <DeleteOutlineIcon fontSize="inherit" />
             </IconButton>
           </Tooltip>
@@ -1488,3 +1541,7 @@ export default function BulkRow({
     </TableRow>
   );
 }
+
+// Memoised: the bulk grid passes stable handlers, so a row only re-renders when
+// its own row object, index, warning flag or copy suggestion changes.
+export default memo(BulkRow);

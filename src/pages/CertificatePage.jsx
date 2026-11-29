@@ -1,6 +1,19 @@
-import React, { useState } from "react";
-import { Container, Box, Button } from "@mui/material";
-import { Link as RouterLink } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Container,
+  Box,
+  Typography,
+  Paper,
+  Grid,
+  Stepper,
+  Step,
+  StepButton,
+  Button,
+} from "@mui/material";
+import CertificatePreview, { PreviewChecklist, StepNav, STEPS, STEP_SHORTCUT } from "../components/certificate/CertificatePreview";
+import CollapseAlert from "../components/common/CollapseAlert";
+import { ACCURACY_OPTIONS } from "../utils/accuracyOptions";
+import { resultLayout } from "../utils/resultTable";
 import axios from "axios";
 import dayjs from "dayjs";
 import CertificateHeader from "../components/CertificateHeader";
@@ -8,12 +21,10 @@ import CustomerSection from "../components/CustomerSection";
 import UUCDetails from "../components/UUCDetails";
 import StaticFields from "../components/StaticFields";
 import StandardEquipment from "../components/StandardEquipment";
-import CalibrationTable from "../components/CalibrationTable";
-import CertificateFooter from "../components/CertificateFooter";
 import { generateResultTableData } from "../utils/calculations";
 import { getCertificateProfile } from "../utils/certificateProfile";
 import { normalizeMatchPayload, primaryMaster } from "../utils/mappedMasters";
-import { pickCmc, inferElectroTemplate, persistElectroResultUsed, overrideFetchedUucTemplate, r14UnitDefaults, isThermalCertificate, isMultimeterCertificate, MULTIMETER_STANDARD_EQUIPMENT, isLowResistanceCertificate, lowResistanceMasters } from "../utils/readings";
+import { pickCmc, inferElectroTemplate, persistElectroResultUsed, overrideFetchedUucTemplate, r14UnitDefaults, isMultimeterCertificate, MULTIMETER_STANDARD_EQUIPMENT, isLowResistanceCertificate, lowResistanceMasters, isElectroTechnicalRow } from "../utils/readings";
 import { coercePressureUnit } from "../utils/pressureUnits";
 
 const initialForm = {
@@ -75,35 +86,140 @@ const initialForm = {
   idNumber: "",
 };
 
+const PREFILL_LABELS = {
+  rangeMin: "range",
+  resolution: "resolution",
+  make: "make",
+  accuracy: "accuracy",
+};
+
+function isBlank(value) {
+  return value == null || String(value).trim() === "";
+}
+
+function accuracyOptionFor(raw) {
+  const n = parseFloat(String(raw ?? "").replace(/[^\d.]/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return ACCURACY_OPTIONS.find((o) => Number(o.value) === n)?.value || null;
+}
+
+/**
+ * Fields to fill from the matched uuc_final band. A field is only filled when it
+ * is empty or still holds the value we filled last time (never a user-typed one).
+ * Accuracy starts at a default, so it is filled only if the user never changed it.
+ */
+function prefillPatch(prev, uuc, autoFilled) {
+  const patch = {};
+  const canFill = (field) =>
+    isBlank(prev[field]) || (autoFilled[field] !== undefined && autoFilled[field] === prev[field]);
+  const layout = resultLayout(uuc.template || uuc.result_used || prev.template || prev.result_used);
+  const rangeApplies =
+    !["R-06", "R-07", "R-14", "R-15"].includes(layout) &&
+    !isElectroTechnicalRow({ ...prev, ...uuc, template: uuc.template || prev.template });
+  if (
+    rangeApplies &&
+    canFill("rangeMin") &&
+    canFill("rangeMax") &&
+    !isBlank(uuc.range_min) &&
+    !isBlank(uuc.range_max) &&
+    Number.isFinite(Number(uuc.range_min)) &&
+    Number.isFinite(Number(uuc.range_max))
+  ) {
+    patch.rangeMin = String(uuc.range_min);
+    patch.rangeMax = String(uuc.range_max);
+  }
+  if (!isBlank(uuc.resolution) && Number.isFinite(Number(uuc.resolution)) && canFill("resolution")) {
+    patch.resolution = String(uuc.resolution);
+  }
+  if (!isBlank(uuc.make) && canFill("make")) patch.make = String(uuc.make);
+  const accuracy = accuracyOptionFor(uuc.accuracy);
+  if (
+    accuracy &&
+    !prev.accuracyEdited &&
+    (isBlank(prev.accuracy) || prev.accuracy === initialForm.accuracy || autoFilled.accuracy === prev.accuracy)
+  ) {
+    patch.accuracy = accuracy;
+  }
+  return patch;
+}
+
+function isTypingTarget(el) {
+  if (!el || !(el instanceof Element)) return false;
+  if (el.closest("[role='dialog'], [role='listbox'], [role='menu']")) return true;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    return !["button", "checkbox", "radio", "submit", "reset"].includes(el.type);
+  }
+  return false;
+}
+
 export default function CertificatePage() {
   const [form, setForm] = useState(initialForm);
   const [masters, setMasters] = useState([]);
   const [uucData, setUucData] = useState(null);
+  const [matchError, setMatchError] = useState("");
+  const [activeStep, setActiveStep] = useState(0);
+  const [prefilledFields, setPrefilledFields] = useState([]);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const autoFilledRef = useRef({});
+  const matchSeqRef = useRef(0);
 
   const rangeMax = Number(form.rangeMax);
 
-  const handleSearchMaster = async (explicitId) => {
-    const uucId =
-      typeof explicitId === "string" && explicitId
-        ? explicitId
-        : form.instrumentId;
+  // `explicitId` is passed when an instrument was just loaded; only then do we
+  // prefill empty fields. Range-blur / button searches never prefill.
+  const handleSearchMaster = async (explicitId, rangeOverride) => {
+    const fromInstrumentLoad = typeof explicitId === "string" && Boolean(explicitId);
+    const uucId = fromInstrumentLoad ? explicitId : form.instrumentId;
     if (!uucId) {
       setMasters([]);
       setUucData(null);
-      return;
+      setMatchError("");
+      return false;
     }
+    setMatchError("");
+    const seq = ++matchSeqRef.current;
+    const range = rangeOverride || { rangeMin: form.rangeMin, rangeMax: form.rangeMax };
     try {
       const res = await axios.get("/api/match-master", {
         params: {
           uuc_id: uucId,
-          rangeMax: form.rangeMax === "" || form.rangeMax == null ? undefined : form.rangeMax,
-          rangeMin: form.rangeMin === "" || form.rangeMin == null ? undefined : form.rangeMin,
+          rangeMax: range.rangeMax === "" || range.rangeMax == null ? undefined : range.rangeMax,
+          rangeMin: range.rangeMin === "" || range.rangeMin == null ? undefined : range.rangeMin,
         },
       });
+      if (seq !== matchSeqRef.current) return false;
       const payload = normalizeMatchPayload(res.data);
       const uuc = overrideFetchedUucTemplate(payload.uuc || {});
       setMasters(payload.masters);
       setUucData(uuc);
+      if (uuc && uuc.id && fromInstrumentLoad && !rangeOverride) {
+        const patch = prefillPatch(formRef.current, uuc, autoFilledRef.current);
+        const fields = Object.keys(patch);
+        if (fields.length) {
+          setForm((prev) => {
+            const still = prefillPatch(prev, uuc, autoFilledRef.current);
+            const next = { ...prev };
+            fields.forEach((f) => {
+              if (f in still) next[f] = still[f];
+            });
+            return next;
+          });
+          autoFilledRef.current = { ...autoFilledRef.current, ...patch };
+          setPrefilledFields(
+            [...new Set(fields.map((f) => PREFILL_LABELS[f]).filter(Boolean))],
+          );
+          // The band's range changes which master covers it, so match again with it.
+          if (patch.rangeMin !== undefined) {
+            handleSearchMaster(uucId, { rangeMin: patch.rangeMin, rangeMax: patch.rangeMax });
+          }
+        } else {
+          setPrefilledFields([]);
+        }
+      }
       if (uuc && uuc.id) {
         setForm((prev) => {
           const template = uuc.template || inferElectroTemplate(prev, uuc);
@@ -138,10 +254,20 @@ export default function CertificatePage() {
         };
         });
       }
-    } catch {
+      return payload.masters.length > 0;
+    } catch (err) {
+      if (seq !== matchSeqRef.current) return false;
       setMasters([]);
       setUucData(null);
+      const status = err?.response?.status;
+      const serverMsg = err?.response?.data?.error;
+      setMatchError(
+        status === 404
+          ? `No master mapping found for ${uucId}${serverMsg ? ` (${serverMsg})` : ""}. Check the Instrument ID or add the mapping in Supabase.`
+          : `Couldn't reach the server to find a master${serverMsg ? `: ${serverMsg}` : ""}. Make sure the API is running, then press “Search for Appropriate Master” again.`,
+      );
     }
+    return false;
   };
 
   const profile = getCertificateProfile({
@@ -199,75 +325,191 @@ export default function CertificatePage() {
     },
   );
 
+  const resolvedMasters = isLowResistanceCertificate({
+    instrumentId: form.instrumentId,
+    uuc_id: uucData?.id,
+    template: form.template,
+    result_used: form.result_used,
+    readings: calibrationData,
+    calibrationData,
+    customPoints: form.customPoints,
+  })
+    ? lowResistanceMasters({
+        readings: calibrationData,
+        calibrationData,
+        customPoints: form.customPoints,
+      })
+    : isMultimeterCertificate({
+          instrumentId: form.instrumentId,
+          uuc_id: uucData?.id,
+          template: form.template,
+          result_used: form.result_used,
+        })
+      ? MULTIMETER_STANDARD_EQUIPMENT
+      : masters;
+
+  const stepDone = [
+    Boolean(form.customerName),
+    Boolean(String(form.instrumentId || "").replace(/^U-?$/, "") && form.descriptionOfUUC),
+    resolvedMasters.length > 0,
+    false,
+  ];
+  const isPreviewStep = activeStep === STEPS.length - 1;
+  const goTo = (step) => setActiveStep(Math.max(0, Math.min(STEPS.length - 1, step)));
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.defaultPrevented || e.shiftKey) return;
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      if (!(e.altKey || e.ctrlKey || e.metaKey)) return;
+      if (isTypingTarget(e.target)) return;
+      e.preventDefault();
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      setActiveStep((s) => Math.max(0, Math.min(STEPS.length - 1, s + delta)));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const preview = (
+    <CertificatePreview
+      form={form}
+      profile={profile}
+      uucData={uucData}
+      masters={resolvedMasters}
+      calibrationData={calibrationData}
+    />
+  );
+
   return (
-    <Container maxWidth="lg" sx={{ py: 3 }}>
-      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 1 }}>
-        <Button component={RouterLink} to="/bulk" variant="outlined" size="small">
-          Bulk Calibration Entries →
-        </Button>
+    <Container maxWidth={isPreviewStep ? "lg" : "xl"} sx={{ py: 2.5 }}>
+      <Box sx={{ mb: 2, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 2 }}>
+        <Box>
+          <Typography variant="h5" sx={{ fontWeight: "bold" }}>
+            Single Certificate
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Work through the steps on the left — the certificate on the right updates as you type.
+            <Box component="span" sx={{ display: { xs: "none", md: "inline" } }}>
+              {" "}Press <kbd>{STEP_SHORTCUT}+←</kbd> / <kbd>{STEP_SHORTCUT}+→</kbd> to move between steps.
+            </Box>
+          </Typography>
+        </Box>
       </Box>
-      <Box
-        sx={{
-          border: "2px solid #000",
-          p: 3,
-          bgcolor: "#fff",
-        }}
-      >
-        <CertificateHeader form={form} setForm={setForm} />
-        <CustomerSection form={form} setForm={setForm} />
-        <UUCDetails
-          form={form}
-          setForm={setForm}
-          onSearchMaster={handleSearchMaster}
-        />
-        <StaticFields
-          profile={profile}
-          source={{
-            instrumentId: form.instrumentId,
-            uuc_id: uucData?.id,
-            rangeMin: form.rangeMin,
-            rangeMax: form.rangeMax,
-          }}
-        />
-        <StandardEquipment
-          masters={
-            isLowResistanceCertificate({
-              instrumentId: form.instrumentId,
-              uuc_id: uucData?.id,
-              template: form.template,
-              result_used: form.result_used,
-              readings: calibrationData,
-              calibrationData,
-              customPoints: form.customPoints,
-            })
-              ? lowResistanceMasters({
-                  readings: calibrationData,
-                  calibrationData,
-                  customPoints: form.customPoints,
-                })
-              : isMultimeterCertificate({
-              instrumentId: form.instrumentId,
-              uuc_id: uucData?.id,
-              template: form.template,
-              result_used: form.result_used,
-            })
-              ? MULTIMETER_STANDARD_EQUIPMENT
-              : masters
-          }
-        />
-        <CalibrationTable
-          data={calibrationData}
-          profile={profile}
-          uucData={{ ...(uucData || {}), ...form }}
-        />
-        <CertificateFooter
-          conversionNote={profile.conversionNote}
-          its90={isThermalCertificate({
-            instrumentId: form.instrumentId,
-            uuc_id: uucData?.id,
-          })}
-        />
-      </Box>
+
+      <Paper variant="outlined" sx={{ px: { xs: 1, md: 3 }, py: 2, mb: 2 }}>
+        <Stepper nonLinear activeStep={activeStep} alternativeLabel>
+          {STEPS.map((step, index) => (
+            <Step
+              key={step.label}
+              completed={stepDone[index]}
+              sx={{ "--bil-connector-fill": index > 0 && stepDone[index - 1] ? 1 : 0 }}
+            >
+              <StepButton
+                onClick={() => goTo(index)}
+                optional={
+                  <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", sm: "block" } }}>
+                    {step.hint}
+                  </Typography>
+                }
+              >
+                {step.label}
+              </StepButton>
+            </Step>
+          ))}
+        </Stepper>
+      </Paper>
+
+      {isPreviewStep ? (
+        <Box key="preview" className="bil-enter">
+          <PreviewChecklist
+            form={form}
+            masters={resolvedMasters}
+            stepDone={stepDone}
+            onGoTo={goTo}
+          />
+          {preview}
+          <StepNav activeStep={activeStep} onGoTo={goTo} />
+        </Box>
+      ) : (
+        <Grid container spacing={2.5} sx={{ alignItems: "flex-start" }}>
+          <Grid size={{ xs: 12, lg: 7 }}>
+            {/* All steps stay mounted (hidden when inactive) so section-local state such as
+                the typed Instrument ID and range warnings survive switching steps. */}
+            <Box
+              className={activeStep === 0 ? "bil-stagger" : undefined}
+              sx={{ display: activeStep === 0 ? "block" : "none" }}
+            >
+              <CertificateHeader form={form} setForm={setForm} />
+              <CustomerSection form={form} setForm={setForm} />
+            </Box>
+            <Box
+              className={activeStep === 1 ? "bil-stagger" : undefined}
+              sx={{ display: activeStep === 1 ? "block" : "none" }}
+            >
+              <CollapseAlert open={Boolean(matchError)} severity="warning" sx={{ mb: 2 }} onClose={() => setMatchError("")}>
+                {matchError}
+              </CollapseAlert>
+              <CollapseAlert open={!matchError && resolvedMasters.length > 0} severity="success" sx={{ mb: 2 }}>
+                Master found: {resolvedMasters.map((m) => m.id_no || m.name).join(", ")}. Continue to{" "}
+                <b>Master</b> to review it.
+              </CollapseAlert>
+              <UUCDetails
+                form={form}
+                setForm={setForm}
+                onSearchMaster={handleSearchMaster}
+                prefilledFields={prefilledFields}
+                onDismissPrefill={() => setPrefilledFields([])}
+              />
+            </Box>
+            <Box
+              className={activeStep === 2 ? "bil-stagger" : undefined}
+              sx={{ display: activeStep === 2 ? "block" : "none" }}
+            >
+              <CollapseAlert open={Boolean(matchError)} severity="warning" sx={{ mb: 2 }} onClose={() => setMatchError("")}>
+                {matchError}
+              </CollapseAlert>
+              <CollapseAlert open={resolvedMasters.length === 0 && !matchError} severity="info" sx={{ mb: 2 }}>
+                No master selected yet. Go back to <b>Instrument</b>, enter the UUC Instrument ID and press
+                “Search for Appropriate Master”.
+              </CollapseAlert>
+              <StandardEquipment calDate={form.dateOfCalibration} masters={resolvedMasters} />
+              <StaticFields
+                profile={profile}
+                source={{
+                  instrumentId: form.instrumentId,
+                  uuc_id: uucData?.id,
+                  rangeMin: form.rangeMin,
+                  rangeMax: form.rangeMax,
+                }}
+              />
+            </Box>
+            <StepNav activeStep={activeStep} onGoTo={goTo} />
+          </Grid>
+          <Grid size={{ xs: 12, lg: 5 }}>
+            <Box
+              sx={{
+                position: { lg: "sticky" },
+                top: { lg: 68 },
+                maxHeight: { lg: "calc(100vh - 88px)" },
+                overflowY: { lg: "auto" },
+                borderRadius: 1,
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 0.5 }}>
+                <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.6 }}>
+                  Live preview
+                </Typography>
+                <Button size="small" onClick={() => goTo(STEPS.length - 1)}>
+                  Open full preview
+                </Button>
+              </Box>
+              {/* Scaled like a page thumbnail on wide screens; full size when stacked. */}
+              <Box sx={{ zoom: { lg: 0.72 } }}>{preview}</Box>
+            </Box>
+          </Grid>
+        </Grid>
+      )}
     </Container>
   );
 }

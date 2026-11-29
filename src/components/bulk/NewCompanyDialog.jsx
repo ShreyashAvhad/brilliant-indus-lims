@@ -6,10 +6,12 @@ import {
   DialogActions,
   TextField,
   Button,
-  Alert,
   Stack,
 } from "@mui/material";
 import axios from "axios";
+import { describeApiError } from "../../utils/apiError";
+import { refreshCompanies } from "../CompanyAutocomplete";
+import CollapseAlert from "../common/CollapseAlert";
 
 export default function NewCompanyDialog({ open, onClose, onCreated }) {
   const [name, setName] = useState("");
@@ -30,18 +32,19 @@ export default function NewCompanyDialog({ open, onClose, onCreated }) {
 
   const handleSubmit = async () => {
     if (!name.trim() || !address.trim()) {
-      setError("Name and address are both required");
+      setError("Enter both the company name and its address, then press Create.");
       return;
     }
     setLoading(true);
     setError("");
     try {
       const res = await axios.post("/api/companies", { name: name.trim(), address: address.trim() });
+      refreshCompanies();
       onCreated(res.data);
       reset();
       onClose();
     } catch (err) {
-      setError(err.response?.data?.error || "Failed to create company");
+      setError(`Couldn't create the company. ${describeApiError(err, "")} Fix that and press Create again.`);
     } finally {
       setLoading(false);
     }
@@ -52,7 +55,7 @@ export default function NewCompanyDialog({ open, onClose, onCreated }) {
       <DialogTitle>New Company</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          {error && <Alert severity="error">{error}</Alert>}
+          <CollapseAlert open={Boolean(error)} severity="error">{error}</CollapseAlert>
           <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} fullWidth required />
           <TextField
             label="Address"

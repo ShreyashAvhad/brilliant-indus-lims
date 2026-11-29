@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import axios from "axios";
 import { BulkEntriesContext } from "../hooks/useBulkEntries";
@@ -52,6 +52,14 @@ import {
 } from "../utils/readings";
 import { coercePressureUnit } from "../utils/pressureUnits";
 import { ACCURACY_OPTIONS } from "../utils/accuracyOptions";
+import { describeApiError } from "../utils/apiError";
+import {
+  EMPTY_BATCH_DETAILS,
+  clearSavedSession,
+  loadSavedSession,
+  saveSession,
+  sessionHasContent,
+} from "../utils/jobSerialization";
 
 function keepSieveUnit(row) {
   if (!row || !/U-D37(?!\d)/i.test(`${row.instrumentId || ""} ${row.uuc_id || ""}`)) {
@@ -61,8 +69,44 @@ function keepSieveUnit(row) {
 }
 
 export default function BulkEntriesProvider() {
-  const [company, setCompany] = useState({ id: "", name: "", address: "" });
-  const [rows, setRows] = useState(makeInitialParentRows);
+  // Restore the last autosaved bulk session (if any) once, on first mount.
+  const [restored, setRestored] = useState(() => {
+    const saved = loadSavedSession();
+    return saved && saved.rows && sessionHasContent(saved) ? saved : null;
+  });
+  const [company, setCompany] = useState(
+    () => restored?.company || { id: "", name: "", address: "" },
+  );
+  const [batchDetails, setBatchDetails] = useState(
+    () => restored?.batchDetails || EMPTY_BATCH_DETAILS,
+  );
+  const [rows, setRows] = useState(() => restored?.rows || makeInitialParentRows());
+  const [lastSavedAt, setLastSavedAt] = useState(restored?.savedAt || null);
+
+  // Debounced autosave to localStorage so a refresh or closed tab never loses work.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!sessionHasContent({ company, rows })) {
+        clearSavedSession();
+        return;
+      }
+      if (saveSession({ company, batchDetails, rows })) {
+        setLastSavedAt(new Date().toISOString());
+      }
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [company, batchDetails, rows]);
+
+  const startNewJob = () => {
+    clearSavedSession();
+    matchTokensRef.current = {};
+    setCompany({ id: "", name: "", address: "" });
+    setBatchDetails(EMPTY_BATCH_DETAILS);
+    setRows(makeInitialParentRows());
+    setLastSavedAt(null);
+    setRestored(null);
+  };
+  const dismissRestoredNotice = () => setRestored(null);
   const matchTokensRef = useRef({});
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -202,12 +246,15 @@ export default function BulkEntriesProvider() {
   const handleLocationChange = (index, newValue) => {
     setRows((prev) => {
       if (index < 0 || index >= prev.length) return prev;
-      const nextRows = prev.map((row) => ({ ...row }));
-      const oldValue = nextRows[index].location || "";
-      nextRows[index].location = newValue;
-      for (let i = index + 1; i < nextRows.length; i += 1) {
-        if (!nextRows[i].location || nextRows[i].location === oldValue) {
-          nextRows[i].location = newValue;
+      // Copy only the rows whose location actually changes, so memoised rows
+      // that are untouched keep their identity and skip re-rendering.
+      const nextRows = prev.slice();
+      const oldValue = prev[index].location || "";
+      nextRows[index] = { ...prev[index], location: newValue };
+      for (let i = index + 1; i < prev.length; i += 1) {
+        const current = prev[i].location;
+        if (!current || current === oldValue) {
+          if (current !== newValue) nextRows[i] = { ...prev[i], location: newValue };
         } else {
           break;
         }
@@ -362,10 +409,10 @@ export default function BulkEntriesProvider() {
         rangeMin: row.rangeMin,
         rangeMax: row.rangeMax,
       });
-    } catch {
+    } catch (err) {
       patchRow(key, {
         instrumentLoading: false,
-        instrumentError: "Instrument not found",
+        instrumentError: describeApiError(err, "Instrument not found"),
         masters: [],
         uucData: null,
         masterMatch: null,
@@ -462,7 +509,11 @@ export default function BulkEntriesProvider() {
         uucData: null,
         masterMatch: null,
         masterLoading: false,
-        masterError: err.response?.status === 404 ? "No master mapping" : "Match lookup failed",
+        masterError: err.response?.status === 404
+          ? "No master mapping"
+          : !err.response
+            ? "Server unreachable"
+            : "Match lookup failed",
       });
     }
   };
@@ -645,11 +696,14 @@ export default function BulkEntriesProvider() {
     return { ok: true, count: mapped.length };
   };
 
-  const value = {
-    company,
-    setCompany,
-    rows,
-    setRows,
+  // The action functions above are recreated every render (they close over the
+  // latest rows). Expose stable wrappers that forward to the latest version, so
+  // memoised consumers such as BulkRow don't re-render just because a new
+  // function identity was passed down.
+  const latestActions = useRef(null);
+  latestActions.current = {
+    dismissRestoredNotice,
+    startNewJob,
     patchRow,
     handleLocationChange,
     addElectroCustomPoint,
@@ -664,6 +718,31 @@ export default function BulkEntriesProvider() {
     loadStressTestRows,
     injectQaCategory,
   };
+  const actions = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.keys(latestActions.current).map((name) => [
+          name,
+          (...args) => latestActions.current[name](...args),
+        ]),
+      ),
+    [],
+  );
+
+  const value = useMemo(
+    () => ({
+      company,
+      setCompany,
+      batchDetails,
+      setBatchDetails,
+      lastSavedAt,
+      restoredSession: restored,
+      rows,
+      setRows,
+      ...actions,
+    }),
+    [company, batchDetails, lastSavedAt, restored, rows, actions],
+  );
 
   return (
     <BulkEntriesContext.Provider value={value}>

@@ -43,20 +43,20 @@ export default function StaticFields({ profile, source }) {
 
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Grid container spacing={1} alignItems="center">
+      <Grid container spacing={1} sx={{ alignItems: "center" }}>
         {fields.map((field) => (
           <React.Fragment key={field.label}>
-            <Grid size={3}>
-              <Typography fontWeight="bold">{field.label}:</Typography>
+            <Grid size={{ xs: 12, sm: 4, md: 3 }}>
+              <Typography sx={{ fontWeight: "bold", pt: { xs: 0.5, sm: 0 } }}>{field.label}:</Typography>
             </Grid>
-            <Grid size={9}>
+            <Grid size={{ xs: 12, sm: 8, md: 9 }}>
               <TextField
                 value={field.value}
+                slotProps={{ input: { readOnly: true }, htmlInput: { "aria-label": field.label } }}
                 fullWidth
                 size="small"
                 multiline={Boolean(field.multiline)}
                 minRows={field.multiline ? 2 : undefined}
-                InputProps={{ readOnly: true }}
                 sx={field.boldValue ? { "& textarea, & input": { fontWeight: 700 } } : undefined}
               />
             </Grid>
