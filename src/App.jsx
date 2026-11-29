@@ -8,6 +8,7 @@ import theme from "./theme";
 import BulkEntriesProvider from "./context/BulkEntriesContext";
 import { NotifyProvider } from "./context/NotifyContext";
 import AppShell from "./components/AppShell";
+import UpdatePrompt from "./components/common/UpdatePrompt";
 
 const BulkCalibrationPage = lazy(() => import("./pages/BulkCalibrationPage"));
 const EntityLookupPage = lazy(() => import("./pages/EntityLookupPage"));
@@ -31,6 +32,7 @@ export default function App() {
               </Route>
             </Routes>
           </BrowserRouter>
+          <UpdatePrompt />
         </NotifyProvider>
       </LocalizationProvider>
     </ThemeProvider>
