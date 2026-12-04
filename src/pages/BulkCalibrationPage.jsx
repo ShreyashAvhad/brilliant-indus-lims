@@ -172,7 +172,8 @@ export default function BulkCalibrationPage() {
   const isPhone = useMediaQuery((theme) => theme.breakpoints.down("md"));
   const [batchOpen, setBatchOpen] = useState(false);
   const { can } = useAuth();
-  const canAddCompanyUuc = can("add_company_uuc");
+  const canAddCompany = can("add_company");
+  const canAddUuc = can("add_company_uuc");
   const canAddMaster = can("add_master");
   const canGenerate = can("generate_certificates");
   const [addMenuAnchor, setAddMenuAnchor] = useState(null);
@@ -817,7 +818,7 @@ export default function BulkCalibrationPage() {
               onClose={() => setAddMenuAnchor(null)}
             >
               <MenuItem
-                disabled={!canAddCompanyUuc}
+                disabled={!canAddCompany}
                 onClick={() => {
                   setAddMenuAnchor(null);
                   setNewCompanyOpen(true);
@@ -827,7 +828,7 @@ export default function BulkCalibrationPage() {
                 <ListItemText primary="New company" />
               </MenuItem>
               <MenuItem
-                disabled={!canAddCompanyUuc}
+                disabled={!canAddUuc}
                 onClick={() => {
                   setAddMenuAnchor(null);
                   setNewInstrumentOpen(true);

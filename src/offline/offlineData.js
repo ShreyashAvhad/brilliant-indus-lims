@@ -161,7 +161,7 @@ export function installOfflineApi() {
     }
     if (url && method !== "get" && navigator.onLine === false) {
       return toAxiosResponse(config, 503, {
-        error: "You're offline. Adding new records needs an internet connection.",
+        error: "You're offline. Adding or deleting records needs an internet connection.",
         offline: true,
       });
     }
@@ -173,8 +173,8 @@ export function installOfflineApi() {
     }
     const response = await networkAdapter(config);
     if (url && method !== "get" && response.status < 300) {
-      // A new company/instrument/master: pull it into the local copy before
-      // the caller looks it up again.
+      // A new or deleted company/instrument/master: bring the local copy up to
+      // date before the caller looks it up again.
       await syncNow();
     }
     return response;

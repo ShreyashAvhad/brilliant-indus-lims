@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabase, SESSION_STORAGE_KEY } from "../lib/supabaseClient";
 import { clearSavedSession } from "../utils/jobSerialization";
+import { canDo } from "./permissions";
 import {
   cacheAccess,
   cachedAccess,
@@ -281,10 +282,7 @@ export default function AuthProvider({ children }) {
       signOut: () => endSession(""),
       changeOwnPassword,
       refreshAccess: loadAccess,
-      can: (permission) =>
-        STAFF_LOGIN_ENABLED
-          ? permission === "view_data" || Boolean(access?.permissions?.includes(permission))
-          : permission !== "manage_staff",
+      can: (permission) => canDo(access, permission, STAFF_LOGIN_ENABLED),
     }),
     [status, access, notice, signIn, endSession, changeOwnPassword, loadAccess],
   );

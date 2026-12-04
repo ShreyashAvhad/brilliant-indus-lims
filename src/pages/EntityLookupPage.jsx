@@ -17,17 +17,25 @@ import {
   IconButton,
   Tooltip,
   Chip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions,
 } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import SearchOffOutlinedIcon from "@mui/icons-material/SearchOffOutlined";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CheckIcon from "@mui/icons-material/Check";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import axios from "axios";
 import { describeApiError } from "../utils/apiError";
 import { useNotify } from "../context/NotifyContext";
 import EmptyState from "../components/common/EmptyState";
 import LoadingState from "../components/common/LoadingState";
 import ErrorState from "../components/common/ErrorState";
+import { useAuth } from "../auth/AuthProvider";
+import { refreshCompanies } from "../components/CompanyAutocomplete";
 
 const ENTITY_CONFIG = {
   companies: {
@@ -35,6 +43,9 @@ const ENTITY_CONFIG = {
     label: "companies",
     apiPath: "/api/companies",
     idField: "id",
+    // Lab Managers and Admins only; the server and database check the same.
+    deletePermission: "delete_company",
+    deleteLabel: "company",
     columns: [
       { key: "id", label: "ID" },
       { key: "name", label: "Name" },
@@ -92,6 +103,10 @@ export default function EntityLookupPage() {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const { can } = useAuth();
+  const canDelete = Boolean(config?.deletePermission && can(config.deletePermission));
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!config) return undefined;
@@ -125,6 +140,24 @@ export default function EntityLookupPage() {
       setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
     } catch {
       notify(`Couldn't copy to the clipboard. Select the ID “${id}” and copy it manually.`, "warning");
+    }
+  };
+
+  const confirmDelete = async () => {
+    const row = pendingDelete;
+    if (!row) return;
+    const id = row[config.idField];
+    setDeleting(true);
+    try {
+      await axios.delete(`${config.apiPath}/${encodeURIComponent(id)}`);
+      setRows((prev) => prev.filter((r) => r[config.idField] !== id));
+      if (entityType === "companies") refreshCompanies();
+      notify(`Deleted ${id}${row.name ? ` (${row.name})` : ""}.`, "success");
+      setPendingDelete(null);
+    } catch (err) {
+      notify(`Couldn't delete ${id}. ${describeApiError(err, "It may already have been deleted.")}`, "error");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -215,6 +248,7 @@ export default function EntityLookupPage() {
                       <TableCell key={c.key}>{c.label}</TableCell>
                     ))}
                     <TableCell align="center">Copy ID</TableCell>
+                    {canDelete && <TableCell align="center">Delete</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -253,11 +287,25 @@ export default function EntityLookupPage() {
                           </IconButton>
                         </Tooltip>
                       </TableCell>
+                      {canDelete && (
+                        <TableCell align="center">
+                          <Tooltip title={`Delete this ${config.deleteLabel}`}>
+                            <IconButton
+                              size="small"
+                              color="error"
+                              aria-label={`Delete ${row[config.idField]}`}
+                              onClick={() => setPendingDelete(row)}
+                            >
+                              <DeleteOutlineIcon fontSize="inherit" />
+                            </IconButton>
+                          </Tooltip>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                   {filteredRows.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={config.columns.length + 1} align="center">
+                      <TableCell colSpan={config.columns.length + (canDelete ? 2 : 1)} align="center">
                         <EmptyState
                           dense
                           icon={<SearchOffOutlinedIcon />}
@@ -278,6 +326,31 @@ export default function EntityLookupPage() {
           </Box>
         )}
       </Paper>
+
+      {canDelete && (
+        <Dialog
+          open={Boolean(pendingDelete)}
+          onClose={() => !deleting && setPendingDelete(null)}
+          maxWidth="xs"
+          fullWidth
+        >
+          <DialogTitle>Delete {pendingDelete?.[config.idField]}?</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              {pendingDelete?.name ? `${pendingDelete.name} will be removed for everyone. ` : "This will be removed for everyone. "}
+              This can't be undone. Certificates already generated are not affected.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setPendingDelete(null)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button color="error" variant="contained" onClick={confirmDelete} disabled={deleting}>
+              {deleting ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </Container>
   );
 }

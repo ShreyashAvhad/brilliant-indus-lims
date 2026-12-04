@@ -29,7 +29,8 @@ Every file is safe to run again: it won't duplicate or break anything that's alr
 | **policies/** | Who may read or change which table ("row-level security"). |
 | `staff_tables.sql` | Rules for the staff tables. |
 | `reference_tables_public.sql` | Old rules: anyone could read the reference data. Replaced on 4 Dec 2026; only for a project without staff login. |
-| `reference_tables_staff_only.sql` | **Current** rules (since 4 Dec 2026): only signed-in, active staff can read, and adding records follows the permission grid. |
+| `reference_tables_staff_only.sql` | **Current** rules (since 4 Dec 2026): only signed-in, active staff can read, and adding records follows the permission grid (companies: any active staff member). |
+| `companies_add_delete.sql` | Companies (4 Dec 2026): any active staff member can add one; only Lab Managers and Admins can delete one. Run after `reference_tables_staff_only.sql`. |
 | **email-templates/** | The emails Supabase sends (confirm your email, reset password, …) in the lab's style, with paste-in steps. See [email-templates/README.md](email-templates/README.md). |
 | **edge-functions/admin-users/** | A small program that runs on Supabase and does what normal users must never do directly: create accounts, deactivate them, reset passwords, send confirmation emails. The app's **Staff** page calls it, and it checks that the caller is an admin. |
 
@@ -45,7 +46,7 @@ Run the files in this order (paste each into the SQL Editor):
 4. `tables/profiles.sql`, `tables/user_roles.sql`, `tables/role_permissions.sql`
 5. `functions/staff_access.sql`
 6. `policies/staff_tables.sql`
-7. `policies/reference_tables_public.sql` (before go-live) **or** `policies/reference_tables_staff_only.sql` (after go-live)
+7. `policies/reference_tables_public.sql` (before go-live) **or** `policies/reference_tables_staff_only.sql` then `policies/companies_add_delete.sql` (after go-live)
 8. `tables/sync_version.sql` (needs `staff_access.sql` first)
 9. Deploy the edge function. From the repo folder, with the [Supabase CLI](https://supabase.com/docs/guides/cli) logged in to the lab owner's account:
    ```bash
@@ -118,8 +119,8 @@ where email = 'person@example.com' and email_confirmed_at is null;
 select role, string_agg(permission, ', ' order by permission) as can_do
 from public.role_permissions group by role order by role;
 ```
-The permissions are `generate_certificates`, `add_company_uuc`, `add_master`, `approve_certificates` and `manage_staff`.
-Looking up data needs no permission: every active staff member can.
+The permissions are `generate_certificates`, `add_company_uuc` (adding a UUC instrument), `add_master`, `approve_certificates` and `manage_staff`.
+Looking up data and adding a company need no permission: every active staff member can. Deleting a company is fixed to Lab Managers and Admins (`policies/companies_add_delete.sql`), not part of the grid.
 
 ### Give or take away a permission for a role
 ```sql

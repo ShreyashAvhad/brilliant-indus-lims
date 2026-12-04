@@ -600,6 +600,44 @@ app.post("/api/companies", adapt(async (req, res, supabase) => {
   }
 }));
 
+// Only Lab Managers and Admins may delete a company. The database enforces the
+// same rule (DB-units/policies/companies_add_delete.sql); this check gives a
+// clear answer instead of a silent "nothing deleted".
+const COMPANY_DELETE_ROLES = ["LAB_MANAGER", "ADMIN"];
+const DELETE_DENIED = "Only Lab Managers and Admins can delete a company.";
+
+app.delete("/api/companies/:id", adapt(async (req, res, supabase) => {
+  const id = String(req.params.id || "").trim();
+  if (!id) return res.status(400).json({ error: "company id is required" });
+  try {
+    const { data: access, error: accessError } = await supabase.rpc("my_access");
+    if (accessError) return res.status(502).json({ error: publicError(accessError) });
+    const roles = Array.isArray(access?.roles) ? access.roles : [];
+    if (!access || access.active === false || !roles.some((r) => COMPANY_DELETE_ROLES.includes(r))) {
+      return res.status(403).json({ error: DELETE_DENIED });
+    }
+
+    const { data, error } = await supabase.from("companies").delete().eq("id", id).select("id");
+    if (error) {
+      const status = error.code === "42501" ? 403 : 500;
+      return res.status(status).json({ error: status === 403 ? DELETE_DENIED : publicError(error) });
+    }
+    if (Array.isArray(data) && data.length > 0) return res.json({ id, deleted: true });
+
+    // Nothing deleted: either it doesn't exist, or the database's rules refused.
+    const { data: existing, error: lookupError } = await supabase
+      .from("companies")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle();
+    if (lookupError) return res.status(500).json({ error: publicError(lookupError) });
+    if (!existing) return res.status(404).json({ error: "Company not found" });
+    return res.status(403).json({ error: DELETE_DENIED });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err) });
+  }
+}));
+
 app.post("/api/instruments", adapt(async (req, res, supabase) => {
   const { description, sub_type } = req.body || {};
   if (!description) {

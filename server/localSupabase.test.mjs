@@ -52,6 +52,7 @@ describe("local query engine (PostgREST semantics)", () => {
   it("reports unknown tables and refuses writes", async () => {
     expect((await db.from("nope").select("*")).error.code).toBe("PGRST205");
     expect((await db.from("companies").insert({ id: "C1" }).select().single()).error.code).toBe("OFFLINE");
+    expect((await db.from("companies").delete().eq("id", "C1").select("id")).error.code).toBe("OFFLINE");
   });
 });
 

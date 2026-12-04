@@ -5,11 +5,11 @@
 //
 // Supported: from(t).select(cols).eq().ilike().in().order().limit().range()
 //            .maybeSingle().single(), awaited as { data, error }.
-// Writes (insert/rpc) return an error: they need the real server.
+// Writes (insert/delete/rpc) return an error: they need the real server.
 
 const OFFLINE_WRITE_ERROR = {
   code: "OFFLINE",
-  message: "You're offline. Adding new records needs an internet connection.",
+  message: "You're offline. Adding or deleting records needs an internet connection.",
 };
 
 function asText(value) {
@@ -115,6 +115,11 @@ class LocalQuery {
   }
 
   insert() {
+    this.writeError = OFFLINE_WRITE_ERROR;
+    return this;
+  }
+
+  delete() {
     this.writeError = OFFLINE_WRITE_ERROR;
     return this;
   }

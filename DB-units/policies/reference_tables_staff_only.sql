@@ -22,8 +22,10 @@ drop policy if exists companies_select_staff on public.companies;
 create policy companies_select_staff on public.companies
   for select to authenticated using (public.is_active_staff());
 drop policy if exists companies_insert_staff on public.companies;
+-- Any active staff member may add a company (since 4 Dec 2026); deleting is in
+-- policies/companies_add_delete.sql.
 create policy companies_insert_staff on public.companies
-  for insert to authenticated with check (public.has_permission('add_company_uuc'));
+  for insert to authenticated with check (public.is_active_staff());
 
 drop policy if exists uuc_registry_select_staff on public.uuc_registry;
 create policy uuc_registry_select_staff on public.uuc_registry

@@ -562,15 +562,21 @@ function PermissionsTab() {
                   </TableCell>
                   {ROLES.map((r) => {
                     const key = `${r.key}|${perm.key}`;
-                    const locked = perm.lockedOn?.includes(r.key);
-                    const checked = locked || granted.has(key);
+                    const lockedOnHere = Boolean(perm.lockedOn?.includes(r.key));
+                    // lockedOff: a fixed rule, so the roles it leaves out can't be ticked either.
+                    const locked = lockedOnHere || Boolean(perm.lockedOff);
+                    const checked = lockedOnHere || granted.has(key);
                     const label = `${r.label}: ${perm.label}`;
                     return (
                       <TableCell key={r.key} align="center">
                         {locked ? (
                           <Tooltip title={perm.lockReason}>
                             <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.25 }}>
-                              <Checkbox checked disabled slotProps={{ input: { "aria-label": `${label} (always on)` } }} />
+                              <Checkbox
+                                checked={lockedOnHere}
+                                disabled
+                                slotProps={{ input: { "aria-label": `${label} (${lockedOnHere ? "always on" : "always off"})` } }}
+                              />
                               <LockOutlinedIcon sx={{ fontSize: 14, color: "text.disabled" }} />
                             </Box>
                           </Tooltip>
