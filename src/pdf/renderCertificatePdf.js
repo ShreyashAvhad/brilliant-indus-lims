@@ -1,44 +1,70 @@
-// Renders one certificate to a PDF Blob, preferring a Web Worker so the page
-// stays responsive. Falls back to rendering on the main thread (after yielding
-// so the UI can repaint) if workers are unavailable or the worker fails.
+// Renders one certificate to a PDF Blob, preferring Web Workers so the page
+// stays responsive. Devices with enough cores and memory get two workers, so
+// Generate can draw two certificates at once; others keep one. Falls back to
+// rendering on the main thread (after yielding so the UI can repaint) if
+// workers are unavailable or a worker fails.
 import { loadPdfRuntime } from "./pdfRuntime";
 
-let worker = null;
-let workerBroken = false;
+const workers = []; // [{ worker, pending: Map<id, { resolve, reject }> }]
+let workersBroken = false;
 let nextId = 1;
-const pending = new Map();
 
-function failAll(message) {
-  for (const { reject } of pending.values()) reject(new Error(message));
-  pending.clear();
+/**
+ * How many certificates this device should draw at once: 2 with at least 4 CPU
+ * cores and (where the browser reports it) at least 4 GB of memory, else 1.
+ * Each worker holds its own copy of the PDF engine and fonts.
+ */
+export function pdfRenderConcurrency() {
+  if (typeof navigator === "undefined") return 1;
+  const cores = Number(navigator.hardwareConcurrency) || 1;
+  const memoryGb = navigator.deviceMemory;
+  if (cores < 4) return 1;
+  if (memoryGb != null && Number(memoryGb) < 4) return 1;
+  return 2;
 }
 
-function getWorker() {
-  if (workerBroken || typeof Worker === "undefined") return null;
-  if (!worker) {
-    try {
-      worker = new Worker(new URL("./pdfWorker.jsx", import.meta.url), { type: "module" });
-      worker.onmessage = (event) => {
-        const { id, blob, error } = event.data || {};
-        const job = pending.get(id);
-        if (!job) return;
-        pending.delete(id);
-        if (error) job.reject(new Error(error));
-        else job.resolve(blob);
-      };
-      worker.onerror = (event) => {
-        event.preventDefault?.();
-        workerBroken = true;
-        worker?.terminate();
-        worker = null;
-        failAll(event.message || "PDF worker failed");
-      };
-    } catch {
-      workerBroken = true;
-      worker = null;
-    }
+function failAll(message) {
+  for (const slot of workers) {
+    for (const { reject } of slot.pending.values()) reject(new Error(message));
+    slot.pending.clear();
+    slot.worker.terminate();
   }
-  return worker;
+  workers.length = 0;
+}
+
+function spawnWorker() {
+  const worker = new Worker(new URL("./pdfWorker.jsx", import.meta.url), { type: "module" });
+  const slot = { worker, pending: new Map() };
+  worker.onmessage = (event) => {
+    const { id, blob, error } = event.data || {};
+    const job = slot.pending.get(id);
+    if (!job) return;
+    slot.pending.delete(id);
+    if (error) job.reject(new Error(error));
+    else job.resolve(blob);
+  };
+  worker.onerror = (event) => {
+    event.preventDefault?.();
+    workersBroken = true;
+    failAll(event.message || "PDF worker failed");
+  };
+  workers.push(slot);
+  return slot;
+}
+
+/** An idle worker, a new one while under the device's limit, or the least busy. */
+function getWorkerSlot() {
+  if (workersBroken || typeof Worker === "undefined") return null;
+  try {
+    const idle = workers.find((slot) => slot.pending.size === 0);
+    if (idle) return idle;
+    if (workers.length < pdfRenderConcurrency()) return spawnWorker();
+    return workers.reduce((best, slot) => (slot.pending.size < best.pending.size ? slot : best));
+  } catch {
+    workersBroken = true;
+    failAll("PDF worker could not start");
+    return null;
+  }
 }
 
 /** Let the browser paint and handle input before more CPU-heavy work. */
@@ -54,16 +80,16 @@ async function renderOnMainThread(cert) {
 }
 
 function renderInWorker(cert) {
-  const w = getWorker();
-  if (!w) return null;
+  const slot = getWorkerSlot();
+  if (!slot) return null;
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    slot.pending.set(id, { resolve, reject });
     try {
-      w.postMessage({ id, cert });
+      slot.worker.postMessage({ id, cert });
     } catch (error) {
       // cert couldn't be cloned (shouldn't happen: certs are plain data)
-      pending.delete(id);
+      slot.pending.delete(id);
       reject(error);
     }
   });
@@ -82,7 +108,12 @@ export async function renderCertificatePdf(cert) {
   return renderOnMainThread(cert);
 }
 
-/** Warm up the worker (loads react-pdf and fonts in the background). */
+/** Warm up one worker (loads react-pdf and fonts in the background). */
 export function preloadPdfWorker() {
-  getWorker();
+  if (workersBroken || typeof Worker === "undefined" || workers.length > 0) return;
+  try {
+    spawnWorker();
+  } catch {
+    workersBroken = true;
+  }
 }

@@ -196,26 +196,57 @@ async function snapshotVersion(tables) {
     .join("");
 }
 
-async function buildSnapshot(supabase) {
-  const tables = {};
-  for (const table of SYNC_TABLES) {
-    try {
-      tables[table] = await selectAllRows(supabase, table);
-    } catch (err) {
-      if (OPTIONAL_SYNC_TABLES.has(table) && MISSING_TABLE_CODES.has(err?.code)) {
-        tables[table] = [];
-        continue;
-      }
-      throw err;
-    }
+async function selectSyncTable(supabase, table) {
+  try {
+    return await selectAllRows(supabase, table);
+  } catch (err) {
+    if (OPTIONAL_SYNC_TABLES.has(table) && MISSING_TABLE_CODES.has(err?.code)) return [];
+    throw err;
   }
-  return { tables, version: await snapshotVersion(tables) };
+}
+
+// The database bumps public.sync_version on every change to a synced table
+// (DB-units/tables/sync_version.sql), so "has anything changed?" is one tiny
+// query instead of downloading and hashing every row. Returns null when that
+// table isn't installed yet (or this user can't read it): the caller then
+// falls back to the content fingerprint.
+async function readSyncVersion(supabase) {
+  try {
+    const { data, error } = await supabase
+      .from("sync_version")
+      .select("version")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error || data?.version == null) return null;
+    return `v${data.version}`;
+  } catch {
+    return null;
+  }
+}
+
+async function buildSnapshot(supabase, dbVersion) {
+  // The tables are independent, so fetch them side by side.
+  const rows = await Promise.all(SYNC_TABLES.map((table) => selectSyncTable(supabase, table)));
+  const tables = Object.fromEntries(SYNC_TABLES.map((table, i) => [table, rows[i]]));
+  const total = rows.reduce((n, list) => n + list.length, 0);
+  // An empty download (e.g. a sign-in the database didn't accept) keeps the
+  // content fingerprint, so it never matches a later database version and the
+  // device downloads again once the rows are visible.
+  const version = dbVersion && total > 0 ? dbVersion : await snapshotVersion(tables);
+  return { tables, version };
 }
 
 function registerRoutes(app) {
 app.get("/api/sync", adapt(async (req, res, supabase) => {
   try {
-    const { tables, version } = await buildSnapshot(supabase);
+    // Read the version before the rows: if something changes in between, the
+    // device gets the newer rows under the older version and simply downloads
+    // once more on its next check.
+    const dbVersion = await readSyncVersion(supabase);
+    if (dbVersion && req.query.since && req.query.since === dbVersion) {
+      return res.json({ version: dbVersion, unchanged: true });
+    }
+    const { tables, version } = await buildSnapshot(supabase, dbVersion);
     if (req.query.since && req.query.since === version) {
       return res.json({ version, unchanged: true });
     }

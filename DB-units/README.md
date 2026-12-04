@@ -19,6 +19,7 @@ Every file is safe to run again: it won't duplicate or break anything that's alr
 | `uuc_final.sql` | Ranges, CMC and authorized limits per instrument type, and which master to use. |
 | `master_fullnfinal.sql` | Reference ("master") instruments (ids like `M-A01`). |
 | `id_counters.sql` | Remembers the last id handed out, so two people never get the same new id. |
+| `sync_version.sql` | One number that goes up whenever companies, UUCs, ranges or masters change, so devices can ask "anything new?" cheaply. Run it again if `uuc_cmc_ranges` is added later. |
 | `profiles.sql` | One row per staff member: name, active or not, must they change their password. |
 | `user_roles.sql` | Which roles each person has (Technician, QA Reviewer, Lab Manager, Admin). A person can have several. |
 | `role_permissions.sql` | What each role may do: the tick-box grid on the app's **Staff → Permissions** page. Also holds the starting ticks. |
@@ -45,7 +46,8 @@ Run the files in this order (paste each into the SQL Editor):
 5. `functions/staff_access.sql`
 6. `policies/staff_tables.sql`
 7. `policies/reference_tables_public.sql` (before go-live) **or** `policies/reference_tables_staff_only.sql` (after go-live)
-8. Deploy the edge function. From the repo folder, with the [Supabase CLI](https://supabase.com/docs/guides/cli) logged in to the lab owner's account:
+8. `tables/sync_version.sql` (needs `staff_access.sql` first)
+9. Deploy the edge function. From the repo folder, with the [Supabase CLI](https://supabase.com/docs/guides/cli) logged in to the lab owner's account:
    ```bash
    mkdir -p supabase/functions && cp -r DB-units/edge-functions/admin-users supabase/functions/
    npx supabase functions deploy admin-users --project-ref vefzqkmnamjkjtqaefib

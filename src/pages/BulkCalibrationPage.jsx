@@ -71,8 +71,13 @@ const SAVE_SHORTCUT =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")
     ? "⌘S"
     : "Ctrl+S";
-import { loadPdfRuntime } from "../pdf/pdfRuntime";
-import { preloadPdfWorker, renderCertificatePdf, yieldToBrowser } from "../pdf/renderCertificatePdf";
+import { loadPdfLib } from "../pdf/pdfRuntime";
+import {
+  pdfRenderConcurrency,
+  preloadPdfWorker,
+  renderCertificatePdf,
+  yieldToBrowser,
+} from "../pdf/renderCertificatePdf";
 import { BIG_JOB_ROWS, bulkRowsRendered, runWithBusyOverlay } from "../utils/busyOverlay";
 import { batchFileBase, certificateFileName } from "../utils/pdfFileNames";
 import { browserPdfPreviewEnv, canPreviewPdfInline } from "../utils/pdfPreview";
@@ -400,7 +405,7 @@ export default function BulkCalibrationPage() {
   const handleRowFocus = useCallback((index) => rowFocusRef.current(index), []);
 
   useEffect(() => {
-    loadPdfRuntime().catch(() => {});
+    // Only the worker is warmed up here; pdf-lib (for merging) loads on Generate.
     preloadPdfWorker();
   }, []);
 
@@ -433,8 +438,9 @@ export default function BulkCalibrationPage() {
         throw new Error("Fetch a company before submitting.");
       }
       const currentRows = rowsRef.current;
-      const { PDFDocument } = await loadPdfRuntime();
-      const merged = await PDFDocument.create();
+      // pdf-lib (for the merge) loads while the certificates are drawn.
+      const pdfLibReady = loadPdfLib();
+      pdfLibReady.catch(() => {});
       const skipped = [];
       const indexes = [];
       for (let i = 0; i < currentRows.length; i += 1) {
@@ -443,11 +449,25 @@ export default function BulkCalibrationPage() {
       generatingRef.current = true;
       backgroundPass.current += 1; // stop any background pass; Generate takes over
       setProgress({ done: 0, total: indexes.length });
-      for (let n = 0; n < indexes.length; n += 1) {
-        await yieldToBrowser();
-        await renderRowInBackground(indexes[n]).catch(() => {});
-        setProgress({ done: n + 1, total: indexes.length });
-      }
+      // Draw with as many PDF workers as this device can comfortably run (1 or 2).
+      // Each certificate keeps its own number, so the order they finish in
+      // doesn't matter; the merge below still follows the row order.
+      let nextIndex = 0;
+      let done = 0;
+      const drawNext = async () => {
+        while (nextIndex < indexes.length) {
+          const rowIndex = indexes[nextIndex];
+          nextIndex += 1;
+          await yieldToBrowser();
+          await renderRowInBackground(rowIndex).catch(() => {});
+          done += 1;
+          setProgress({ done, total: indexes.length });
+        }
+      };
+      const lanes = Math.max(1, Math.min(pdfRenderConcurrency(), indexes.length));
+      await Promise.all(Array.from({ length: lanes }, drawNext));
+      const { PDFDocument } = await pdfLibReady;
+      const merged = await PDFDocument.create();
       let produced = 0;
       const parts = [];
       for (const i of indexes) {
