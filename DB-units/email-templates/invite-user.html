@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>You're invited</title>
+</head>
+<body style="margin:0;padding:0;background:#f4f5f7;">
+  <span style="display:none;max-height:0;overflow:hidden;opacity:0;">You've been invited to the Brilliant Industries Calibration LIMS.</span>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+               style="max-width:520px;background:#ffffff;border-radius:10px;border:1px solid #e3e5ea;font-family:Arial,Helvetica,sans-serif;">
+          <tr>
+            <td style="background:#1a237e;border-radius:10px 10px 0 0;padding:18px 28px;">
+              <span style="color:#ffffff;font-size:17px;font-weight:700;">Brilliant Industries</span>
+              <span style="color:#c5cae9;font-size:13px;">&nbsp;·&nbsp;Calibration LIMS</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 28px 8px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="padding:0 0 16px;font-size:21px;line-height:28px;font-weight:700;color:#1f2328;">You're invited</td>
+                </tr>
+                <tr>
+                  <td style="padding:0 0 20px;font-size:15px;line-height:23px;color:#3c4043;">
+                    Hi{{ if .Data.full_name }} {{ .Data.full_name }}{{ end }},<br><br>
+    You've been invited to join the <strong>Brilliant Industries Calibration LIMS</strong>.
+    Accept the invitation to set up your account:
+                  </td>
+                </tr>
+          <tr>
+            <td align="center" style="padding:8px 0 24px;">
+              <a href="{{ .ConfirmationURL }}" target="_blank"
+                 style="display:inline-block;background:#1a237e;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;line-height:20px;padding:12px 28px;border-radius:6px;">
+                Accept invitation
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:0 0 20px;font-size:13px;line-height:20px;color:#5f6368;">
+              Button not working? Copy this link into your browser:<br>
+              <a href="{{ .ConfirmationURL }}" style="color:#1a237e;word-break:break-all;">{{ .ConfirmationURL }}</a>
+            </td>
+          </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="border-top:1px solid #e3e5ea;padding:16px 28px 22px;font-size:12px;line-height:18px;color:#80868b;">
+              If you weren't expecting this email, you can ignore it, or let your lab admin know.<br>
+              Sent by the Brilliant Industries Calibration LIMS to {{ .Email }}.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

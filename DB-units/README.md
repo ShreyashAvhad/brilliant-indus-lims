@@ -29,6 +29,7 @@ Every file is safe to run again: it won't duplicate or break anything that's alr
 | `staff_tables.sql` | Rules for the staff tables. |
 | `reference_tables_public.sql` | **Current** rules: anyone can read the reference data. Used until staff login goes live. |
 | `reference_tables_staff_only.sql` | **Go-live** rules: only signed-in, active staff can read, and adding records follows the permission grid. |
+| **email-templates/** | The emails Supabase sends (confirm your email, reset password, …) in the lab's style, with paste-in steps. See [email-templates/README.md](email-templates/README.md). |
 | **edge-functions/admin-users/** | A small program that runs on Supabase and does what normal users must never do directly: create accounts, deactivate them, reset passwords, send confirmation emails. The app's **Staff** page calls it, and it checks that the caller is an admin. |
 
 ---
