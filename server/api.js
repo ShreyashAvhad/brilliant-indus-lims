@@ -109,7 +109,7 @@ function publicError(err) {
     /row-level security/i.test(err.message || "") ||
     err.code === "42501"
   ) {
-    return "Supabase blocked this save (row-level security). In SQL Editor run the policies in server/rls-policies.sql, or set SUPABASE_SERVICE_ROLE_KEY in server/.env.";
+    return "Supabase blocked this save (row-level security). In SQL Editor run DB-units/policies/reference_tables_public.sql, or set SUPABASE_SERVICE_ROLE_KEY in server/.env.";
   }
   return err.message || "Unexpected server error";
 }
@@ -128,7 +128,7 @@ function nextId(ids, prefix) {
 }
 
 // PGRST202 / 42883: next_entity_id() isn't installed yet
-// (supabase/migrations/*_next_entity_id.sql), so fall back to max+1.
+// (DB-units/functions/next_entity_id.sql), so fall back to max+1.
 const RPC_MISSING_CODES = new Set(["PGRST202", "42883"]);
 const ID_PAGE_SIZE = 1000;
 

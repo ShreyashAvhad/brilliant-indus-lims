@@ -25,7 +25,7 @@ Certificates carry a **Certificate No.** (e.g. `26/3864`) and a **ULR No.** (e.g
 | `uuc_cmc_ranges` | CMC unit lookup |
 | `master_fullnfinal` | the master equipment list that **reads and matching use** — 63 rows |
 | `master_instruments` | the table `POST /api/masters` **writes to** (see bug P1.2) |
-| `uuc_master_mapping` | read-only mapping (granted in `server/rls-policies.sql`) |
+| `uuc_master_mapping` | read-only mapping (no longer exists) |
 
 ### API (all in `server/index.js`)
 `GET /api/companies`, `GET /api/companies/:id`, `POST /api/companies`, `GET /api/instruments`, `GET /api/instruments/:id` (fuzzy lookup by id/description), `POST /api/instruments`, `GET /api/masters`, `GET /api/masters/:id`, `POST /api/masters`, and the core `GET /api/match-master?uuc_id&rangeMin&rangeMax` (~400 lines of logic: picks `uuc_final` band(s), compound vacuum+pressure handling, thermo-hygrometer R-09 handling, hydraulic gauge "smallest covering master" selection, CMC band mapping). Errors are returned as `{ error }` with non-2xx status via `publicError()` — keep it that way, the UI depends on it to tell "not found" from "server down".
@@ -46,7 +46,7 @@ Certificates carry a **Certificate No.** (e.g. `26/3864`) and a **ULR No.** (e.g
 3. **Don't overwrite the tracked `dist/` folder** while it is still tracked — verify builds with `npx vite build --outDir /tmp/somewhere`. (Phase 1 untracks it.)
 4. Don't use `window.alert/confirm`; use `useNotify()` or an MUI `Dialog`.
 5. Keep the progress/notification patterns and the existing visual style (navy `#1a237e` primary, outlined Papers, the certificate look).
-6. Never delete or bulk-modify Supabase data without explicit owner approval in chat. Schema changes go in versioned SQL migration files under `supabase/migrations/` (create the folder), never ad-hoc in the dashboard.
+6. Never delete or bulk-modify Supabase data without explicit owner approval in chat. Schema changes go in the matching file under `DB-units/`, never ad-hoc in the dashboard.
 7. **Git: hands off.** Do not commit, branch, push, stash, reset, checkout files, or open PRs — the owner does all git operations. Only edit files in the working tree. `git status` / `git diff` / `git log` for reading are fine.
 
 ---
@@ -105,7 +105,7 @@ Certificates carry a **Certificate No.** (e.g. `26/3864`) and a **ULR No.** (e.g
 
 **P2.3 Auth.** Supabase Auth (email+password or magic link per owner's answer). Login page, session handling, sign out in the nav, role in a `profiles` table. Route guard: everything requires login; `/admin` requires `admin`.
 
-**P2.4 RLS.** Replace `server/rls-policies.sql` (currently grants `anon` SELECT+INSERT on reference tables) with policies: reference tables readable by `authenticated`, writable by `admin` only; `certificates` readable by `authenticated`, insert/update rules per P2.2; nothing for `anon`. All as migrations.
+**P2.4 RLS.** Replace `DB-units/policies/reference_tables_public.sql` (currently grants `anon` SELECT+INSERT on reference tables) with policies: reference tables readable by `authenticated`, writable by `admin` only; `certificates` readable by `authenticated`, insert/update rules per P2.2; nothing for `anon`. All as migrations.
 
 **P2.5 Retire Express (only if owner confirms nothing else uses it).** Move `/api/match-master` logic into either a Supabase **Edge Function** or a shared client module calling Supabase directly (prefer Edge Function so the logic lives in one place and the service key never reaches the browser). Port with the Phase 0 snapshot tests passing unchanged. Then switch the frontend from axios `/api/*` to the Supabase client (`src/lib/supabaseClient.js` already exists), keep `describeApiError`-style messages, delete `server/` and the Vite proxy.
 

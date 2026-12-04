@@ -1,21 +1,6 @@
--- Atomic ID allocation for companies (C101…), uuc_registry (U…) and master_fullnfinal (M…).
--- Replaces the Express server's "select every id, take max+1" (races under concurrent
--- inserts and missed rows past PostgREST's 1000-row page). The server calls
--- supabase.rpc('next_entity_id') and falls back to max+1 until this is applied.
---
--- Semantics match server/index.js nextId(): ids look like <prefix><digits>, the first
--- id is <prefix>101, and ids with other shapes (e.g. "M-A01", "U-P01") are ignored.
-
-create table if not exists public.id_counters (
-  table_name text not null,
-  prefix     text not null,
-  last_value bigint not null,
-  updated_at timestamptz not null default now(),
-  primary key (table_name, prefix)
-);
-
--- Only next_entity_id() (security definer) touches the counters.
-revoke all on table public.id_counters from public, anon, authenticated;
+-- Atomic id allocation for companies (C…), uuc_registry (U…) and master_fullnfinal (M…).
+-- Needs tables/id_counters.sql. The API calls supabase.rpc('next_entity_id').
+-- ids look like <prefix><digits>; the first is <prefix>101; other shapes (M-A01) are ignored.
 
 create or replace function public.next_entity_id(p_table text, p_prefix text)
 returns text
