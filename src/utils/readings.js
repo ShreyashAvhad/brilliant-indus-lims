@@ -4293,7 +4293,47 @@ function generateTransmitterReadings(row = {}) {
   return { type: "PRESSURE_TRANSMITTER_P03", unit: unitLabel, points };
 }
 
+const PRESSURE_UUC_RE = /(?:^|[^A-Z0-9])(?:U-)?P-?\d/i;
+
+function sameUnit(a, b) {
+  const norm = (u) => String(u || "").trim().toLowerCase().replace(/\.$/, "");
+  return !norm(a) || !norm(b) || norm(a) === norm(b);
+}
+
+// Caps the range the results table is built over to the UUC's authorized range
+// (from uuc_final), for the same rows that get the "Range exceeds the authorized
+// limits" warning. Returns a copy: the row itself, and so the range printed in
+// the certificate's description, keeps what the user typed. Pressure rows are
+// capped in getClampedLimits (with unit conversion), and rows whose unit differs
+// from the authorized range's unit are left alone rather than capped wrongly.
+export function capRangeToAuthorized(row) {
+  if (!row || row.is_test_row || isD20Row(row) || isD37Row(row)) return row;
+  const id = String(row.instrumentId || row.uuc_id || row.uucData?.id || "");
+  if (PRESSURE_UUC_RE.test(id)) return row;
+  if (!sameUnit(row.unit, row.uucData?.unit)) return row;
+  const limits = limitsForRow(row);
+  const minRaw = row.rangeMin ?? row.range_min;
+  const maxRaw = row.rangeMax ?? row.range_max;
+  const minOut = isRangeInputOutsideAuthorized(minRaw, limits);
+  const maxOut = isRangeInputOutsideAuthorized(maxRaw, limits);
+  if (!minOut && !maxOut) return row;
+  const bounds = authorizedLimits(limits);
+  if (!bounds) return row;
+  const clamp = (n) => Math.min(Math.max(n, bounds.min), bounds.max);
+  const capped = { ...row };
+  const write = (keys, raw) => {
+    const value = clamp(Number(raw));
+    for (const key of keys) {
+      if (key in row) capped[key] = typeof row[key] === "string" ? String(value) : value;
+    }
+  };
+  if (minOut) write(["rangeMin", "range_min"], minRaw);
+  if (maxOut) write(["rangeMax", "range_max"], maxRaw);
+  return capped;
+}
+
 export function generateAutomatedReadings(row = {}) {
+  row = capRangeToAuthorized(row);
   if (isTransmitterRow(row)) return generateTransmitterReadings(row);
   if (isGaugeP01Row(row)) return generateGaugeP01Readings(row);
   if (isD37Row(row)) return generateD37Readings(row);
