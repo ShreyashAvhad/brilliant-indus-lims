@@ -135,12 +135,12 @@ delete from public.role_permissions where role = 'TECHNICIAN' and permission = '
 
 ## Going live with staff login
 
-Current state: everything above is in place, but the app still runs **without** login (`VITE_STAFF_LOGIN=off` in `.env.production`) and the reference data is still publicly readable.
+Current state: staff login is **on** (since 4 Dec 2026). The reference data is still publicly readable.
 
 1. The first admin (`shreyashvavhad@gmail.com`) confirms their email, signs in at `http://localhost:5173` (`npm start`) and chooses a password.
 2. Do the **dashboard settings** above, including custom SMTP so staff receive their confirmation emails.
 3. Add every staff member from **Staff → Add staff**.
-4. Set `VITE_STAFF_LOGIN=on` in `.env.production` and push to `main` (Cloudflare deploys it). Sign in on the live site to check.
+4. In Cloudflare → Workers → `brilliant-indus-lims` → Settings → **Builds → Variables and secrets**, set `VITE_STAFF_LOGIN` to `on` and redeploy. Sign in on the live site to check.
 5. Run `policies/reference_tables_staff_only.sql`. From now on nothing is readable without signing in.
 
 Note: `npm run check:offline` reads with the public key, so after step 5 it sees no rows on either side and proves nothing until it is given a staff session.

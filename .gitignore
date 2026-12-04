@@ -10,4 +10,3 @@ Screenshot*.png
 # Cloudflare local dev
 .dev.vars
 .wrangler/
-!.env.production

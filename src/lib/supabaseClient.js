@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 
 // Public values (the anon/publishable key is meant for browsers). They come from
-// .env.production in builds and .env locally.
+// Cloudflare → Workers → brilliant-indus-lims → Settings → Builds → Variables in
+// production builds, and the local (gitignored) .env in development.
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
