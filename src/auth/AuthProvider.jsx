@@ -12,6 +12,7 @@ import {
 } from "./session";
 
 const AuthContext = createContext(null);
+const SESSION_DEAD_EVENT = "bil-session-dead";
 
 /**
  * Staff login is switched on per build with VITE_STAFF_LOGIN=on. While it's off the
@@ -245,12 +246,31 @@ export default function AuthProvider({ children }) {
         const body = await error?.context?.json?.().catch(() => null);
         throw new Error(body?.error || data?.error || error?.message || "Couldn't change the password.");
       }
-      // The password change signs out other sessions; refresh ours and reload access.
-      await supabase.auth.refreshSession().catch(() => {});
+      // Supabase ends every session of an account whose password is changed this way,
+      // including this one, so sign straight back in with the new password.
+      const email = access?.email;
+      const { data: fresh, error: signInError } = email
+        ? await supabase.auth.signInWithPassword({ email, password })
+        : { data: null, error: new Error("no email") };
+      if (signInError || !fresh?.session) {
+        await endSession("Your password was changed. Sign in with your new password.");
+        return;
+      }
+      setAccessToken(fresh.session.access_token);
       await loadAccess();
     },
-    [loadAccess],
+    [access, endSession, loadAccess],
   );
+
+  // The server said the session no longer exists (password changed elsewhere,
+  // account deactivated, signed out on another device): sign out cleanly.
+  useEffect(() => {
+    const onDead = () => {
+      if (statusRef.current === "signedIn") endSession("Your session has ended. Sign in again.");
+    };
+    window.addEventListener(SESSION_DEAD_EVENT, onDead);
+    return () => window.removeEventListener(SESSION_DEAD_EVENT, onDead);
+  }, [endSession]);
 
   const value = useMemo(
     () => ({
@@ -296,6 +316,7 @@ export async function adminUsers(action, payload = {}) {
   const { data, error } = await supabase.functions.invoke("admin-users", { body: { action, ...payload } });
   if (error) {
     const body = await error.context?.json?.().catch(() => null);
+    if (error.context?.status === 401) window.dispatchEvent(new Event(SESSION_DEAD_EVENT));
     throw new Error(body?.error || error.message || "Request failed.");
   }
   if (data?.error) throw new Error(data.error);
