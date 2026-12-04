@@ -27,8 +27,8 @@ Every file is safe to run again: it won't duplicate or break anything that's alr
 | `staff_access.sql` | Answers "is this an active staff member?" and "may they do X?". The app and the rules below use these. |
 | **policies/** | Who may read or change which table ("row-level security"). |
 | `staff_tables.sql` | Rules for the staff tables. |
-| `reference_tables_public.sql` | **Current** rules: anyone can read the reference data. Used until staff login goes live. |
-| `reference_tables_staff_only.sql` | **Go-live** rules: only signed-in, active staff can read, and adding records follows the permission grid. |
+| `reference_tables_public.sql` | Old rules: anyone could read the reference data. Replaced on 4 Dec 2026; only for a project without staff login. |
+| `reference_tables_staff_only.sql` | **Current** rules (since 4 Dec 2026): only signed-in, active staff can read, and adding records follows the permission grid. |
 | **email-templates/** | The emails Supabase sends (confirm your email, reset password, …) in the lab's style, with paste-in steps. See [email-templates/README.md](email-templates/README.md). |
 | **edge-functions/admin-users/** | A small program that runs on Supabase and does what normal users must never do directly: create accounts, deactivate them, reset passwords, send confirmation emails. The app's **Staff** page calls it, and it checks that the caller is an admin. |
 
@@ -135,7 +135,7 @@ delete from public.role_permissions where role = 'TECHNICIAN' and permission = '
 
 ## Going live with staff login
 
-Current state: staff login is **on** (since 4 Dec 2026). The reference data is still publicly readable.
+Current state: **done** (4 Dec 2026). Staff login is on, and the reference data can only be read by signed-in, active staff. The steps are kept for setting up a new project.
 
 1. The first admin (`shreyashvavhad@gmail.com`) confirms their email, signs in at `http://localhost:5173` (`npm start`) and chooses a password.
 2. Do the **dashboard settings** above, including custom SMTP so staff receive their confirmation emails.
