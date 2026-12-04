@@ -4,7 +4,7 @@
 // Writes (new company/instrument/master) still go to the server and need
 // internet; a successful write triggers a re-sync.
 import axios, { AxiosError } from "axios";
-import { authHeaders } from "../auth/session";
+import { authHeaders, getAccessToken } from "../auth/session";
 import { createApi } from "../../server/api.js";
 import { createLocalSupabase } from "../../server/localSupabase.js";
 import { idbGet, idbSet } from "./idb";
@@ -72,10 +72,19 @@ async function requestPersistentStorage() {
   }
 }
 
+function hasRows(snap) {
+  return Boolean(snap?.tables && Object.values(snap.tables).some((rows) => rows?.length));
+}
+
 /** Download the latest data if it changed. Safe to call often. */
 export function syncNow() {
   if (syncing) return syncing;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return Promise.resolve(false);
+  }
+  // With staff login on, the database only shows rows to a signed-in user: a request
+  // without a token would come back empty. Wait for the token instead.
+  if (import.meta.env.VITE_STAFF_LOGIN === "on" && !getAccessToken()) {
     return Promise.resolve(false);
   }
   syncing = (async () => {
@@ -92,6 +101,12 @@ export function syncNow() {
       if (body.unchanged && snapshot) {
         snapshot = { ...snapshot, syncedAt: now };
       } else if (body.tables) {
+        // An all-empty download means the server didn't recognise the sign-in (the lab's
+        // data is never empty): keep the copy we have rather than wiping it.
+        const rowCount = Object.values(body.tables).reduce((n, rows) => n + (rows?.length || 0), 0);
+        if (rowCount === 0 && hasRows(snapshot)) {
+          throw new Error("The server sent no data (sign-in not recognised). Kept the data on this device.");
+        }
         snapshot = { version: body.version, generatedAt: body.generatedAt, syncedAt: now, tables: body.tables };
       } else {
         throw new Error("Sync returned no data");
