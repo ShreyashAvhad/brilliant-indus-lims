@@ -619,7 +619,7 @@ function BulkRow({
     const sieveUnit = sieveUnitOf(row);
     rangeCells = (
       <>
-        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
+        <TableCell data-label="Sieve unit" sx={{ ...cellSx, minWidth: 80 }}>
           <TextField
             variant="standard"
             select
@@ -638,7 +638,7 @@ function BulkRow({
             <MenuItem value="µm">µm</MenuItem>
           </TextField>
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
+        <TableCell data-label="Specified dimension" sx={{ ...cellSx, minWidth: 80 }}>
           <TextField
             variant="standard"
             type="number"
@@ -663,7 +663,7 @@ function BulkRow({
       patchRow(row.key, { [manualPoints.field]: next });
     };
     rangeCells = (
-      <TableCell colSpan={2} sx={{ ...cellSx, minWidth: 140 }}>
+      <TableCell data-label="Sizes" colSpan={2} sx={{ ...cellSx, minWidth: 140 }}>
         <div>
           {points.map((val, idx) => (
             <div key={idx} style={{ display: "flex", alignItems: "center", gap: "4px", marginBottom: "4px" }}>
@@ -730,7 +730,7 @@ function BulkRow({
     const fieldLabel = { fontSize: 10, lineHeight: 1.1, color: "#6b7280" };
     rangeCells = (
       <>
-        <TableCell sx={{ ...cellSx, minWidth: 90 }}>
+        <TableCell data-label="Range min" sx={{ ...cellSx, minWidth: 90 }}>
           <div>
             <div style={fieldLabel}>Angle</div>
             <TextField
@@ -767,7 +767,7 @@ function BulkRow({
             />
           </div>
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: 90 }}>
+        <TableCell data-label="Range max" sx={{ ...cellSx, minWidth: 90 }}>
           <div>
             <div style={fieldLabel}>Angle</div>
             <TextField
@@ -808,7 +808,7 @@ function BulkRow({
     );
   } else if (template === "E01" || template === "E02" || template === "E03" || template === "E04" || template === "E05" || template === "E06" || template === "E07" || template === "E08") {
     rangeCells = (
-      <TableCell
+      <TableCell data-label="Range"
         colSpan={2}
         className="add-custom-point-container"
         sx={{ ...cellSx, minWidth: 280 }}
@@ -838,7 +838,7 @@ function BulkRow({
       : unitDefaults.r14_max_unit;
     rangeCells = (
       <>
-        <TableCell sx={{ ...cellSx, minWidth: 110 }}>
+        <TableCell data-label="Range min" sx={{ ...cellSx, minWidth: 110 }}>
           <div
             className="flex gap-1"
             style={{ display: "flex", alignItems: "center", gap: 4 }}
@@ -869,7 +869,7 @@ function BulkRow({
             </select>
           </div>
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: 170 }}>
+        <TableCell data-label="Range max" sx={{ ...cellSx, minWidth: 170 }}>
           <div
             className="flex gap-1"
             style={{ display: "flex", alignItems: "center", gap: 4 }}
@@ -918,7 +918,7 @@ function BulkRow({
   ) {
     rangeCells = (
       <>
-        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
+        <TableCell data-label="Range min" sx={{ ...cellSx, minWidth: 80 }}>
           <TextField
             variant="standard"
             type="number"
@@ -931,7 +931,7 @@ function BulkRow({
             slotProps={{ htmlInput: { "aria-label": "Range Min", ...gridData(index, COL.range) } }}
           />
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: 120 }}>
+        <TableCell data-label="Range max" sx={{ ...cellSx, minWidth: 120 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <TextField
               variant="standard"
@@ -966,7 +966,7 @@ function BulkRow({
   ) {
     rangeCells = (
       <>
-        <TableCell sx={{ ...cellSx, minWidth: 110 }}>
+        <TableCell data-label="Range min" sx={{ ...cellSx, minWidth: 110 }}>
           <div
             className="flex gap-1"
             style={{ display: "flex", alignItems: "center", gap: 4 }}
@@ -997,7 +997,7 @@ function BulkRow({
             </select>
           </div>
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: 80 }}>
+        <TableCell data-label="Range max" sx={{ ...cellSx, minWidth: 80 }}>
           <TextField
             variant="standard"
             type="number"
@@ -1031,7 +1031,7 @@ function BulkRow({
       saveRods(next);
     };
     rangeCells = (
-      <TableCell colSpan={2} sx={{ ...cellSx, minWidth: 180 }}>
+      <TableCell data-label="Rods" colSpan={2} sx={{ ...cellSx, minWidth: 180 }}>
         <Stack spacing={0.5}>
           {rods.map((rod, rodIndex) => (
             <Stack key={rodIndex} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
@@ -1089,7 +1089,7 @@ function BulkRow({
   } else if (template === "R-11") {
     rangeCells = (
       <>
-        <TableCell
+        <TableCell data-label="Range min"
           className="stacked-inputs-container"
           sx={{ ...cellSx, minWidth: 132 }}
         >
@@ -1101,7 +1101,7 @@ function BulkRow({
             onBlur={() => onReadingInputsBlur?.(row.key)}
           />
         </TableCell>
-        <TableCell
+        <TableCell data-label="Range max"
           className="stacked-inputs-container"
           sx={{ ...cellSx, minWidth: 132 }}
         >
@@ -1118,7 +1118,7 @@ function BulkRow({
   } else {
     rangeCells = (
       <>
-        <TableCell sx={{ ...cellSx, minWidth: isDualRange ? 92 : 80 }}>
+        <TableCell data-label="Range min" sx={{ ...cellSx, minWidth: isDualRange ? 92 : 80 }}>
           {isDualRange ? (
             <Stack spacing={0.25}>
               <TextField
@@ -1187,7 +1187,7 @@ function BulkRow({
             </Stack>
           )}
         </TableCell>
-        <TableCell sx={{ ...cellSx, minWidth: isDualRange ? 92 : 80 }}>
+        <TableCell data-label="Range max" sx={{ ...cellSx, minWidth: isDualRange ? 92 : 80 }}>
           {isDualRange ? (
             <Stack spacing={0.25}>
               <TextField
@@ -1261,7 +1261,7 @@ function BulkRow({
             }
       }
     >
-      <TableCell sx={{ ...cellSx, ...stickyCellSx("sr", stickyBg), textAlign: "center", fontWeight: "bold" }}>
+      <TableCell data-label="#" sx={{ ...cellSx, ...stickyCellSx("sr", stickyBg), textAlign: "center", fontWeight: "bold" }}>
         <span
           tabIndex={-1}
           {...gridData(index, COL.sr)}
@@ -1272,7 +1272,7 @@ function BulkRow({
         <RowStatusIcon level={statusLevel} text={statusText} />
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, ...stickyCellSx("desc", stickyBg) }}>
+      <TableCell data-label="Instrument" sx={{ ...cellSx, ...stickyCellSx("desc", stickyBg) }}>
         <Stack spacing={1}>
           <InstrumentAutocomplete
             compact
@@ -1335,7 +1335,7 @@ function BulkRow({
         )}
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 100 }}>
+      <TableCell data-label="Make" sx={{ ...cellSx, minWidth: 100 }}>
         <TextField
           variant="standard"
           value={row.make}
@@ -1346,7 +1346,7 @@ function BulkRow({
         />
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 120 }}>
+      <TableCell data-label="Location" sx={{ ...cellSx, minWidth: 120 }}>
         <TextField
           variant="standard"
           placeholder="e.g. At-Site"
@@ -1364,7 +1364,7 @@ function BulkRow({
 
       {rangeCells}
 
-      <TableCell sx={{ ...cellSx, minWidth: 90 }}>
+      <TableCell data-label="Least count" sx={{ ...cellSx, minWidth: 90 }}>
         {isD20Row(row) ? (
           <div>
             <div style={{ fontSize: 10, lineHeight: 1.1, color: "#6b7280" }}>Angle</div>
@@ -1413,7 +1413,7 @@ function BulkRow({
         )}
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 110 }}>
+      <TableCell data-label="Accuracy" sx={{ ...cellSx, minWidth: 110 }}>
         <TextField
           variant="standard"
           select
@@ -1432,7 +1432,7 @@ function BulkRow({
         </TextField>
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 110 }}>
+      <TableCell data-label="Points" sx={{ ...cellSx, minWidth: 110 }}>
         <TextField
           variant="standard"
           select
@@ -1452,7 +1452,7 @@ function BulkRow({
         </TextField>
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 90 }}>
+      <TableCell data-label="Id No." sx={{ ...cellSx, minWidth: 90 }}>
         <TextField
           variant="standard"
           value={row.idNo}
@@ -1463,7 +1463,7 @@ function BulkRow({
         />
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 130 }}>
+      <TableCell data-label="Cal date" sx={{ ...cellSx, minWidth: 130 }}>
         <DatePicker
           value={row.calDate}
           onChange={(v) => patchRow(row.key, { calDate: v })}
@@ -1478,7 +1478,7 @@ function BulkRow({
         />
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 130 }}>
+      <TableCell data-label="Due date" sx={{ ...cellSx, minWidth: 130 }}>
         <DatePicker
           value={row.dueDate}
           onChange={(v) => patchRow(row.key, { dueDate: v })}
@@ -1493,7 +1493,7 @@ function BulkRow({
         />
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, textAlign: "center", minWidth: 90 }}>
+      <TableCell data-label="Result template" sx={{ ...cellSx, textAlign: "center", minWidth: 90 }}>
         {row.result_used || row.uucData?.result_used ? (
           <Stack spacing={0.5} sx={{ alignItems: "center" }}>
             <Chip
@@ -1531,11 +1531,11 @@ function BulkRow({
         )}
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, textAlign: "center", minWidth: 70 }}>
+      <TableCell data-label="Matched master" sx={{ ...cellSx, textAlign: "center", minWidth: 70 }}>
         <MasterCell row={row} />
       </TableCell>
 
-      <TableCell sx={{ ...cellSx, minWidth: 150 }}>
+      <TableCell data-label="Actions" sx={{ ...cellSx, minWidth: 150 }}>
         {suggestedCopyRow != null && (
           <Chip
             size="small"

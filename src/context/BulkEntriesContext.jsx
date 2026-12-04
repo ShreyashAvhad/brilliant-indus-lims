@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import axios from "axios";
 import { BulkEntriesContext } from "../hooks/useBulkEntries";
+import { useAuth } from "../auth/AuthProvider";
 import {
   isRowEmpty,
   makeEmptyRow,
@@ -68,11 +69,13 @@ function keepSieveUnit(row) {
 }
 
 export default function BulkEntriesProvider() {
+  // Whose job this is: the signed-in staff member (null while staff login is off).
+  const owner = useAuth().access?.id ?? null;
   // Restore the last autosaved bulk session (if any) once, on first mount.
   // A session with only a company picked is restored silently; the "Restored
   // your job" notice is only worth showing when instrument rows came back.
   const [initialSession] = useState(() => {
-    const saved = loadSavedSession();
+    const saved = loadSavedSession(owner);
     return saved && saved.rows && sessionHasContent(saved) ? saved : null;
   });
   const [restored, setRestored] = useState(() =>
@@ -94,12 +97,12 @@ export default function BulkEntriesProvider() {
         clearSavedSession();
         return;
       }
-      if (saveSession({ company, batchDetails, rows })) {
+      if (saveSession({ company, batchDetails, rows }, owner)) {
         setLastSavedAt(new Date().toISOString());
       }
     }, 800);
     return () => clearTimeout(timer);
-  }, [company, batchDetails, rows]);
+  }, [company, batchDetails, rows, owner]);
 
   const startNewJob = () => {
     clearSavedSession();

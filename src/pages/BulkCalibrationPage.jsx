@@ -29,7 +29,11 @@ import {
   Chip,
   LinearProgress,
   Tooltip,
+  Collapse,
+  useMediaQuery,
 } from "@mui/material";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import MobileBulkList from "../components/bulk/MobileBulkList";
 import AddIcon from "@mui/icons-material/Add";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
@@ -158,6 +162,9 @@ export default function BulkCalibrationPage() {
     dismissRestoredNotice,
   } = useBulkEntries();
   const notify = useNotify();
+  // Phones and small tablets get cards + a full-screen form instead of the wide grid.
+  const isPhone = useMediaQuery((theme) => theme.breakpoints.down("md"));
+  const [batchOpen, setBatchOpen] = useState(false);
   const { can } = useAuth();
   const canAddCompanyUuc = can("add_company_uuc");
   const canAddMaster = can("add_master");
@@ -648,6 +655,24 @@ export default function BulkCalibrationPage() {
     ? `Autosaved ${new Date(lastSavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
     : null;
 
+  const mobileRowProps = useMemo(
+    () => ({
+      patchRow,
+      addElectroCustomPoint,
+      removeElectroCustomPoint,
+      onInstrumentBlur: handleInstrumentBlur,
+      onRangeBlur: handleRangeBlur,
+      onReadingInputsBlur: handleReadingInputsBlur,
+      onCopyRow: handleCopyRow,
+      onCopyAbove: handleCopyAbove,
+      onDeleteRow: handleDeleteRow,
+      onLocationChange: handleLocationChange,
+      onRowFocus: handleRowFocus,
+    }),
+    [patchRow, addElectroCustomPoint, removeElectroCustomPoint, handleInstrumentBlur, handleRangeBlur,
+      handleReadingInputsBlur, handleCopyRow, handleCopyAbove, handleDeleteRow, handleLocationChange, handleRowFocus],
+  );
+
   return (
     <Container
       maxWidth={false}
@@ -830,6 +855,30 @@ export default function BulkCalibrationPage() {
               {restoredNotice}
           </CollapseAlert>
           <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+            {isPhone && company?.id && (
+              <Stack
+                direction="row"
+                component="button"
+                type="button"
+                onClick={() => setBatchOpen((o) => !o)}
+                aria-expanded={batchOpen}
+                sx={{ alignItems: "center", width: "100%", p: 0, border: 0, bgcolor: "transparent", font: "inherit", textAlign: "left", cursor: "pointer", color: "inherit" }}
+              >
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="subtitle2" noWrap>
+                    {company.id}{company.name ? ` · ${company.name}` : ""}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap component="div">
+                    {[batchDetails.startCertNo && `Cert ${batchDetails.startCertNo}`, batchDetails.srfNo && `SRF ${batchDetails.srfNo}`]
+                      .filter(Boolean)
+                      .join(" · ") || "Tap to fill in the batch details"}
+                  </Typography>
+                </Box>
+                <ExpandMoreIcon sx={{ transform: batchOpen ? "rotate(180deg)" : "none", transition: "transform .2s" }} />
+              </Stack>
+            )}
+            <Collapse in={!isPhone || !company?.id || batchOpen}>
+            {isPhone && company?.id && <Divider sx={{ my: 1.5 }} />}
             <Typography variant="overline" color="text.secondary" sx={{ display: "block", lineHeight: 1.5, mb: 1 }}>
               1 · Customer
             </Typography>
@@ -900,6 +949,7 @@ export default function BulkCalibrationPage() {
                 slotProps={{ textField: { size: "small", fullWidth: true } }}
               /></Box>
             </Stack>
+            </Collapse>
           </Paper>
 
           <Paper variant="outlined" sx={{ p: 1 }}>
@@ -940,6 +990,7 @@ export default function BulkCalibrationPage() {
                   label={<><AnimatedCount value={attentionCount} /> need attention</>}
                 />
               )}
+              {!isPhone && (<>
               <FormControlLabel
                 sx={{ ml: 0.5, mr: 0 }}
                 control={
@@ -957,6 +1008,7 @@ export default function BulkCalibrationPage() {
               >
                 Next problem
               </Button>
+              </>)}
               <Box sx={{ flex: 1 }} />
               <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", md: "block" } }}>
                 Tip: <kbd>Shift</kbd>+arrow keys move between cells · <kbd>Shift</kbd>+<kbd>Enter</kbd> generates · “Copy row n?” fills a row from the one above
@@ -967,6 +1019,14 @@ export default function BulkCalibrationPage() {
                 <option key={loc} value={loc} />
               ))}
             </datalist>
+            {isPhone ? (
+              <MobileBulkList
+                rows={showRows ? rows : []}
+                statuses={statuses}
+                isRowVisible={isRowVisible}
+                rowProps={mobileRowProps}
+              />
+            ) : (
             <TableContainer sx={{ maxHeight: "calc(100vh - 220px)", minHeight: 320 }}>
               <Table
                 stickyHeader
@@ -1044,6 +1104,7 @@ export default function BulkCalibrationPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            )}
 
             <Box
               sx={{
@@ -1054,6 +1115,19 @@ export default function BulkCalibrationPage() {
                 gap: 1.5,
                 mt: 2,
                 px: 1,
+                ...(isPhone && {
+                  position: "sticky",
+                  bottom: 0,
+                  zIndex: 2,
+                  py: 1.5,
+                  mx: -1,
+                  mb: -1,
+                  bgcolor: "background.paper",
+                  borderTop: 1,
+                  borderColor: "divider",
+                  "& #bulk-submit-btn": { width: "100%" },
+                  "& > span, & > .MuiBox-root": { width: "100%" },
+                }),
               }}
             >
               {!readyToGenerate && !submitting && (

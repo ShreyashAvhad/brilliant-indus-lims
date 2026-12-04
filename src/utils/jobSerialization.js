@@ -102,11 +102,20 @@ export function deserializeJob(data) {
 
 const STORAGE_KEY = "bil.bulkSession.v1";
 
-export function loadSavedSession() {
+/**
+ * The autosaved job belongs to whoever was signed in when it was saved (`owner`, the
+ * staff member's id; null while staff login is off). A job saved by someone else, or
+ * before login existed, is never opened for a different person: it is thrown away.
+ */
+export function loadSavedSession(owner = null) {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
+    if ((parsed.owner ?? null) !== (owner ?? null)) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
     const restored = deserializeJob(parsed.job);
     return { ...restored, savedAt: parsed.savedAt || null };
   } catch {
@@ -114,11 +123,11 @@ export function loadSavedSession() {
   }
 }
 
-export function saveSession(job) {
+export function saveSession(job, owner = null) {
   try {
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ savedAt: new Date().toISOString(), job: serializeJob(job) }),
+      JSON.stringify({ savedAt: new Date().toISOString(), owner: owner ?? null, job: serializeJob(job) }),
     );
     return true;
   } catch {

@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeEmptyRow, isRowEmpty } from "./emptyBulkRow";
-import { deserializeJob, filledRowCount, isJobFile, serializeJob, sessionHasContent } from "./jobSerialization";
+import { deserializeJob, filledRowCount, isJobFile, loadSavedSession, saveSession, serializeJob, sessionHasContent } from "./jobSerialization";
 
 const READINGS = {
   ascending: [0, 2.5, 5.0012, 7.4999, 10],
@@ -132,5 +132,37 @@ describe("filledRowCount", () => {
   it("counts only rows with content", () => {
     expect(filledRowCount([makeEmptyRow(0), filledRow(1), filledRow(2), makeEmptyRow(3)])).toBe(2);
     expect(filledRowCount(undefined)).toBe(0);
+  });
+});
+
+describe("autosaved job ownership", () => {
+  const store = new Map();
+  beforeEach(() => {
+    store.clear();
+    globalThis.window = {
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+      },
+    };
+  });
+  afterEach(() => {
+    delete globalThis.window;
+  });
+
+  const job = { company: { id: "C102", name: "X", address: "" }, batchDetails: {}, rows: [] };
+
+  it("opens a job only for the person who saved it", () => {
+    saveSession(job, "user-a");
+    expect(loadSavedSession("user-a")?.company.id).toBe("C102");
+    expect(loadSavedSession("user-b")).toBeNull();
+    // ...and the other person's job is thrown away, not kept for later
+    expect(loadSavedSession("user-a")).toBeNull();
+  });
+
+  it("throws away a job saved before staff login existed", () => {
+    store.set("bil.bulkSession.v1", JSON.stringify({ savedAt: "x", job: { company: job.company, rows: [] } }));
+    expect(loadSavedSession("user-a")).toBeNull();
   });
 });
