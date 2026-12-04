@@ -1,6 +1,8 @@
 import React, { Suspense, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import OfflineStatus from "../offline/OfflineStatus";
+import UserMenu from "../auth/UserMenu";
+import { useAuth } from "../auth/AuthProvider";
 import {
   AppBar,
   Toolbar,
@@ -22,6 +24,7 @@ import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
 import BusinessOutlinedIcon from "@mui/icons-material/BusinessOutlined";
 import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
 import PrecisionManufacturingOutlinedIcon from "@mui/icons-material/PrecisionManufacturingOutlined";
+import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
 
 const NAV_ITEMS = [
   { to: "/bulk", label: "Bulk entries", Icon: TableChartOutlinedIcon },
@@ -29,6 +32,8 @@ const NAV_ITEMS = [
   { to: "/lookup/instruments", label: "UUC instruments", Icon: SpeedOutlinedIcon },
   { to: "/lookup/masters", label: "Masters", Icon: PrecisionManufacturingOutlinedIcon },
 ];
+
+const ADMIN_NAV_ITEM = { to: "/admin/staff", label: "Staff", Icon: AdminPanelSettingsOutlinedIcon };
 
 const navButtonSx = {
   color: "rgba(255,255,255,0.78)",
@@ -55,6 +60,8 @@ const navButtonSx = {
 export default function AppShell() {
   const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { can } = useAuth();
+  const navItems = can("manage_staff") ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
 
   return (
     <Box sx={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
@@ -91,7 +98,7 @@ export default function AppShell() {
             aria-label="Main"
             sx={{ display: { xs: "none", md: "flex" }, gap: 0.5, overflowX: "auto" }}
           >
-            {NAV_ITEMS.map(({ to, label, Icon, end }) => (
+            {navItems.map(({ to, label, Icon, end }) => (
               <Button
                 key={to}
                 component={NavLink}
@@ -119,7 +126,7 @@ export default function AppShell() {
             aria-label="Main"
             sx={{ display: { xs: "none", sm: "flex", md: "none" }, gap: 0.5 }}
           >
-            {NAV_ITEMS.map(({ to, label, Icon, end }) => (
+            {navItems.map(({ to, label, Icon, end }) => (
               <Tooltip key={to} title={label}>
                 <IconButton component={NavLink} to={to} end={end} aria-label={label} sx={navButtonSx}>
                   <Icon fontSize="small" />
@@ -127,8 +134,9 @@ export default function AppShell() {
               </Tooltip>
             ))}
           </Box>
-          <Box sx={{ ml: "auto", flexShrink: 0 }}>
+          <Box sx={{ ml: "auto", flexShrink: 0, display: "flex", alignItems: "center" }}>
             <OfflineStatus />
+            <UserMenu />
           </Box>
         </Toolbar>
       </AppBar>
@@ -148,7 +156,7 @@ export default function AppShell() {
         </Box>
         <Divider />
         <List component="nav" aria-label="Main">
-          {NAV_ITEMS.map(({ to, label, Icon, end }) => (
+          {navItems.map(({ to, label, Icon, end }) => (
             <ListItemButton
               key={to}
               component={NavLink}

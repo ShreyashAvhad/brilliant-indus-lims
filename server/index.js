@@ -2,10 +2,10 @@
 // The routes live in server/api.js and are shared with Cloudflare Pages
 // Functions (functions/api/[[route]].js), so production runs the same code.
 import { serve } from "@hono/node-server";
-import supabase from "./supabaseClient.js";
+import { supabaseForRequest } from "./supabaseClient.js";
 import { createApi } from "./api.js";
 
-const app = createApi({ getSupabase: () => supabase });
+const app = createApi({ getSupabase: supabaseForRequest });
 
 const PORT = Number(process.env.PORT) || 3001;
 const server = serve({ fetch: app.fetch, port: PORT });

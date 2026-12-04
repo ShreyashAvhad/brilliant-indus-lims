@@ -18,6 +18,8 @@ npm test          # vitest (src/**/*.test.js, server/*.test.mjs)
 npm run cf:dev    # production build on the Cloudflare Worker runtime (:8788), needs .dev.vars
 ```
 
+The database schema lives in [DB-units/](DB-units/) (one SQL file per table/function/policy set). Pushing to `main` auto-deploys via Cloudflare Workers Builds.
+
 Production is a **Cloudflare Worker** with static assets (`wrangler.jsonc`: `dist/` as assets, `/api/*` → `worker/index.js`); see [docs/DEPLOY_CLOUDFLARE.md](docs/DEPLOY_CLOUDFLARE.md).
 
 There is no lint config — don't assume `npm run lint` exists.
@@ -32,11 +34,13 @@ Run `npm start` for full local development; the Vite dev server proxies `/api/*`
 
 - The whole API is one **Hono** app built by `createApi({ getSupabase })` in `server/api.js`. It runs in two places with identical routes:
   - locally, via `server/index.js` (`@hono/node-server`, using the Node Supabase client in `server/supabaseClient.js`, which has a DNS workaround and reads `server/.env`)
-  - in production, in the Cloudflare Worker `worker/index.js` (Supabase client from `server/edgeSupabase.js`, using the Worker's `SUPABASE_URL` + `SUPABASE_ANON_KEY`/`SUPABASE_SERVICE_ROLE_KEY` variables). `functions/api/[[route]].js` is the same API for a Pages deployment, unused today
+  - in production, in the Cloudflare Worker `worker/index.js` (Supabase client from `server/edgeSupabase.js`, using the Worker's `SUPABASE_URL` + `SUPABASE_ANON_KEY` variables). `functions/api/[[route]].js` is the same API for a Pages deployment, unused today
 - `server/api.js` must stay runtime-neutral: no Node-only modules (fs, dns, undici, dotenv). Supabase always comes from `getSupabase`.
 - Route bodies are written Express-style `(req, res, supabase)` and wrapped by `adapt()`. Key endpoint: `GET /api/match-master?uuc_id&rangeMin&rangeMax` resolves `uuc_final` rows for the UUC and returns the mapped masters from `master_fullnfinal`. The matching logic is in `server/matching.js` (snapshot-tested).
 - Errors go through `publicError()` and are returned as `{ error }` with a non-2xx status — don't swallow them into empty results, the UI relies on them to tell "not found" from "server/database down".
-- There is no auth yet: the deployed API is public.
+- **Staff login** (Supabase Auth, email + password only) is built but switched off in production until the first accounts exist: `VITE_STAFF_LOGIN` (`off` in `.env.production`, `on` in the local `.env`). See [DB-units/README.md](DB-units/README.md) for the go-live steps. Until then the reference tables are publicly readable.
+- Requests carry the user's session token; `server/edgeSupabase.js` / `supabaseForRequest` build a fresh anon-key client per request that forwards it, so row-level security sees the user. Never share a client across requests with a token, and don't reintroduce the service-role key for user requests (it bypasses RLS).
+- Roles (Technician, QA Reviewer, Lab Manager, Admin) and what each may do live in the database (`user_roles`, `role_permissions`); admins edit the grid on `/admin/staff`. Staff accounts are managed by the `admin-users` Supabase Edge Function (`DB-units/edge-functions/admin-users/`), which holds the service key inside Supabase.
 
 ### Frontend ([src/App.jsx](src/App.jsx))
 

@@ -109,7 +109,7 @@ function publicError(err) {
     /row-level security/i.test(err.message || "") ||
     err.code === "42501"
   ) {
-    return "Supabase blocked this save (row-level security). In SQL Editor run DB-units/policies/reference_tables_public.sql, or set SUPABASE_SERVICE_ROLE_KEY in server/.env.";
+    return "Supabase blocked this save (row-level security). Your role may not be allowed to add this record. Ask an admin to check the Staff → Permissions page.";
   }
   return err.message || "Unexpected server error";
 }

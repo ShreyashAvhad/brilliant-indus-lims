@@ -95,4 +95,18 @@ const supabase = createClient(supabaseOrigin, supabaseKey, {
   global: { fetch: undiciFetch },
 });
 
+/**
+ * Client for one API request. A request with a user's session token gets its own
+ * anon-key client that forwards the token, so row-level security sees the user
+ * (same as server/edgeSupabase.js in production). Never shared across requests.
+ */
+export function supabaseForRequest(c) {
+  const auth = c.req.header("Authorization");
+  if (!auth || !/^Bearer\s+\S+/i.test(auth)) return supabase;
+  return createClient(supabaseOrigin, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: undiciFetch, headers: { Authorization: auth } },
+  });
+}
+
 export default supabase;

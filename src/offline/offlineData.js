@@ -4,6 +4,7 @@
 // Writes (new company/instrument/master) still go to the server and need
 // internet; a successful write triggers a re-sync.
 import axios, { AxiosError } from "axios";
+import { authHeaders } from "../auth/session";
 import { createApi } from "../../server/api.js";
 import { createLocalSupabase } from "../../server/localSupabase.js";
 import { idbGet, idbSet } from "./idb";
@@ -81,7 +82,7 @@ export function syncNow() {
     emit();
     try {
       const since = snapshot?.version ? `?since=${encodeURIComponent(snapshot.version)}` : "";
-      const res = await fetch(`/api/sync${since}`, { cache: "no-store" });
+      const res = await fetch(`/api/sync${since}`, { cache: "no-store", headers: authHeaders() });
       const body = await res.json().catch(() => null);
       if (!res.ok || !body) {
         throw new Error(body?.error || `Sync failed (${res.status})`);
@@ -148,6 +149,12 @@ export function installOfflineApi() {
         error: "You're offline. Adding new records needs an internet connection.",
         offline: true,
       });
+    }
+    if (url) {
+      // Requests that reach the server carry the signed-in user's token, so the
+      // database's row-level security knows who is asking.
+      const headers = authHeaders();
+      for (const [name, value] of Object.entries(headers)) config.headers?.set?.(name, value);
     }
     const response = await networkAdapter(config);
     if (url && method !== "get" && response.status < 300) {

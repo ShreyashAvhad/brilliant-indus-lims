@@ -50,6 +50,7 @@ import NewMasterDialog from "../components/bulk/NewMasterDialog";
 import { isRowEmpty } from "../utils/emptyBulkRow";
 import { serializeJob, deserializeJob, isJobFile, filledRowCount } from "../utils/jobSerialization";
 import { useNotify } from "../context/NotifyContext";
+import { useAuth } from "../auth/AuthProvider";
 import { useBulkEntries } from "../hooks/useBulkEntries";
 import { buildBulkCertificates } from "../utils/buildBulkCertificates";
 import { collectBulkRangeWarnings } from "../utils/bulkRangeWarnings";
@@ -157,6 +158,10 @@ export default function BulkCalibrationPage() {
     dismissRestoredNotice,
   } = useBulkEntries();
   const notify = useNotify();
+  const { can } = useAuth();
+  const canAddCompanyUuc = can("add_company_uuc");
+  const canAddMaster = can("add_master");
+  const canGenerate = can("generate_certificates");
   const [addMenuAnchor, setAddMenuAnchor] = useState(null);
   const [jobMenuAnchor, setJobMenuAnchor] = useState(null);
   const [confirmNewJob, setConfirmNewJob] = useState(false);
@@ -481,6 +486,10 @@ export default function BulkCalibrationPage() {
   };
 
   const handleSubmit = () => {
+    if (!canGenerate) {
+      notify("Your role can't generate certificates. Ask an admin.", "warning");
+      return;
+    }
     const rangeReviewResult = collectBulkRangeWarnings(rows);
     const overdueReview = collectOverdueMasterWarnings(rows);
     const review = {
@@ -754,6 +763,7 @@ export default function BulkCalibrationPage() {
               onClose={() => setAddMenuAnchor(null)}
             >
               <MenuItem
+                disabled={!canAddCompanyUuc}
                 onClick={() => {
                   setAddMenuAnchor(null);
                   setNewCompanyOpen(true);
@@ -763,6 +773,7 @@ export default function BulkCalibrationPage() {
                 <ListItemText primary="New company" />
               </MenuItem>
               <MenuItem
+                disabled={!canAddCompanyUuc}
                 onClick={() => {
                   setAddMenuAnchor(null);
                   setNewInstrumentOpen(true);
@@ -772,6 +783,7 @@ export default function BulkCalibrationPage() {
                 <ListItemText primary="New UUC instrument" />
               </MenuItem>
               <MenuItem
+                disabled={!canAddMaster}
                 onClick={() => {
                   setAddMenuAnchor(null);
                   setNewMasterOpen(true);
@@ -1060,7 +1072,16 @@ export default function BulkCalibrationPage() {
                   />
                 </Box>
               )}
-              <Tooltip describeChild title={readyToGenerate && !submitting ? "Shortcut: Shift+Enter in any row" : ""}>
+              <Tooltip
+                describeChild
+                title={
+                  !canGenerate
+                    ? "Your role can't generate certificates. Ask an admin."
+                    : readyToGenerate && !submitting
+                      ? "Shortcut: Shift+Enter in any row"
+                      : ""
+                }
+              >
                 <span>
                   <Button
                     id="bulk-submit-btn"
@@ -1068,7 +1089,7 @@ export default function BulkCalibrationPage() {
                     size="large"
                     startIcon={<PictureAsPdfOutlinedIcon />}
                     onClick={handleSubmit}
-                    disabled={submitting || !readyToGenerate}
+                    disabled={submitting || !readyToGenerate || !canGenerate}
                   >
                     {submitting ? "Generating…" : "Generate certificates"}
                   </Button>
