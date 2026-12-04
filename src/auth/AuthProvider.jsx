@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabase, SESSION_STORAGE_KEY } from "../lib/supabaseClient";
+import { clearSavedSession } from "../utils/jobSerialization";
 import {
   cacheAccess,
   cachedAccess,
@@ -36,6 +37,9 @@ function hasStoredSession() {
 
 function friendlyAuthError(error) {
   const msg = String(error?.message || error || "");
+  if (error?.code === "email_not_confirmed" || /email not confirmed/i.test(msg)) {
+    return "Confirm your email address first: open the link we emailed you, then sign in.";
+  }
   if (/invalid login credentials/i.test(msg)) return "Wrong email or password.";
   if (/banned|user is banned/i.test(msg)) return "This account has been deactivated. Ask an admin.";
   if (/failed to fetch|network/i.test(msg)) return "Can't reach the server. Check the internet connection.";
@@ -58,6 +62,11 @@ export default function AuthProvider({ children }) {
 
   const endSession = useCallback(async (reason = "") => {
     clearSessionMarks();
+    // Shared lab PCs: the next person must not see this person's unfinished bulk job.
+    // (Signing out unmounts the bulk session, which cancels its pending autosave; the
+    // second clear catches one that fired in between.)
+    clearSavedSession();
+    setTimeout(clearSavedSession, 0);
     setAccessToken(null);
     setAccess(null);
     setStatus("signedOut");
@@ -138,6 +147,7 @@ export default function AuthProvider({ children }) {
       if (session?.access_token) setAccessToken(session.access_token);
       if (event === "SIGNED_OUT" && statusRef.current === "signedIn") {
         clearSessionMarks();
+        clearSavedSession();
         setAccessToken(null);
         setAccess(null);
         setStatus("signedOut");
@@ -195,7 +205,11 @@ export default function AuthProvider({ children }) {
         email: email.trim().toLowerCase(),
         password,
       });
-      if (error) throw new Error(friendlyAuthError(error));
+      if (error) {
+        const err = new Error(friendlyAuthError(error));
+        err.code = error.code || (/email not confirmed/i.test(error.message || "") ? "email_not_confirmed" : "");
+        throw err;
+      }
       setAccessToken(data.session?.access_token);
       markSignedIn();
       setNotice("");
@@ -262,6 +276,19 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
   return ctx;
+}
+
+/** Where the confirmation email's link should bring people back to. */
+export const confirmRedirectUrl = () => `${window.location.origin}/?confirmed=1`;
+
+/** Send the "confirm your email" message again (for accounts not confirmed yet). */
+export async function resendConfirmation(email) {
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: email.trim().toLowerCase(),
+    options: { emailRedirectTo: confirmRedirectUrl() },
+  });
+  if (error) throw new Error(error.message || "Couldn't send the email.");
 }
 
 /** Shared by the admin page: call the admin-users edge function. */

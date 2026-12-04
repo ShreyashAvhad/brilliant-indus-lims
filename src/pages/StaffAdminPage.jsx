@@ -35,7 +35,7 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import { Navigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
-import { adminUsers, useAuth } from "../auth/AuthProvider";
+import { adminUsers, confirmRedirectUrl, useAuth } from "../auth/AuthProvider";
 import { generatePassword, MIN_PASSWORD_LENGTH, PERMISSIONS, ROLE_LABEL, ROLES } from "../auth/permissions";
 import { useNotify } from "../context/NotifyContext";
 
@@ -107,6 +107,7 @@ function AddStaffDialog({ open, onClose, onDone }) {
   const [email, setEmail] = useState("");
   const [roles, setRoles] = useState(["TECHNICIAN"]);
   const [password, setPassword] = useState(generatePassword());
+  const [forceReset, setForceReset] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -116,6 +117,7 @@ function AddStaffDialog({ open, onClose, onDone }) {
       setEmail("");
       setRoles(["TECHNICIAN"]);
       setPassword(generatePassword());
+      setForceReset(true);
       setError("");
       setBusy(false);
     }
@@ -125,8 +127,20 @@ function AddStaffDialog({ open, onClose, onDone }) {
     setBusy(true);
     setError("");
     try {
-      await adminUsers("create", { full_name: fullName, email, roles, password });
-      onDone(`${fullName || email} added. Give them their temporary password.`);
+      const result = await adminUsers("create", {
+        full_name: fullName,
+        email,
+        roles,
+        password,
+        force_reset: forceReset,
+        redirect_to: confirmRedirectUrl(),
+      });
+      const who = fullName || email;
+      if (result.confirmation_sent === false) {
+        onDone(`${who} added, but the confirmation email didn't go out (${result.warning}). Use "Resend email" once email sending is set up.`, "warning");
+      } else {
+        onDone(`${who} added. They must open the confirmation email, then sign in with the password you give them.`);
+      }
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -146,6 +160,13 @@ function AddStaffDialog({ open, onClose, onDone }) {
             <RoleCheckboxes value={roles} onChange={setRoles} disabled={busy} />
           </Box>
           <CopyablePassword value={password} onChange={setPassword} />
+          <FormControlLabel
+            control={<Checkbox checked={forceReset} onChange={(e) => setForceReset(e.target.checked)} disabled={busy} />}
+            label="Force password change: they must choose their own password when they first sign in"
+          />
+          <Alert severity="info" variant="outlined">
+            They'll get an email asking them to confirm their address. They can't sign in until they do.
+          </Alert>
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -281,12 +302,25 @@ function StaffTab() {
     load();
   }, [load]);
 
-  const done = (message) => {
+  const done = (message, severity = "success") => {
     setAdding(false);
     setEditing(null);
     setResetting(null);
-    notify(message, "success");
+    notify(message, severity);
     load();
+  };
+
+  const runAction = async (person, action, payload, message) => {
+    setBusyId(person.id);
+    try {
+      await adminUsers(action, { user_id: person.id, ...payload });
+      notify(message, "success");
+      await load();
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const setActive = async (person, active) => {
@@ -350,17 +384,66 @@ function StaffTab() {
                     </Stack>
                   </TableCell>
                   <TableCell>
-                    {!p.active ? (
-                      <Chip label="Deactivated" size="small" variant="outlined" />
-                    ) : p.must_change_password ? (
-                      <Chip label="Temporary password" size="small" color="warning" variant="outlined" />
-                    ) : (
-                      <Chip label="Active" size="small" color="success" variant="outlined" />
-                    )}
+                    <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
+                      {!p.active ? (
+                        <Chip label="Deactivated" size="small" variant="outlined" />
+                      ) : (
+                        <>
+                          {!p.email_confirmed_at && (
+                            <Chip label="Email not confirmed" size="small" color="warning" variant="outlined" />
+                          )}
+                          {p.must_change_password && (
+                            <Chip label="Must change password" size="small" color="info" variant="outlined" />
+                          )}
+                          {p.email_confirmed_at && !p.must_change_password && (
+                            <Chip label="Active" size="small" color="success" variant="outlined" />
+                          )}
+                        </>
+                      )}
+                    </Stack>
                   </TableCell>
                   <TableCell sx={{ whiteSpace: "nowrap" }}>{formatDate(p.last_sign_in_at)}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                     <Button size="small" onClick={() => setEditing(p)} disabled={busyId === p.id}>Edit</Button>
+                    {p.active && !p.email_confirmed_at && (
+                      <Button
+                        size="small"
+                        disabled={busyId === p.id}
+                        onClick={() =>
+                          runAction(p, "resend_confirmation", { redirect_to: confirmRedirectUrl() }, `Confirmation email sent to ${p.email}.`)
+                        }
+                      >
+                        Resend email
+                      </Button>
+                    )}
+                    {p.active && (
+                      <Tooltip
+                        title={
+                          p.must_change_password
+                            ? "They no longer have to change their password at next sign-in"
+                            : "They must choose a new password the next time they sign in"
+                        }
+                      >
+                        <span>
+                          <Button
+                            size="small"
+                            disabled={busyId === p.id}
+                            onClick={() =>
+                              runAction(
+                                p,
+                                "set_force_reset",
+                                { force: !p.must_change_password },
+                                p.must_change_password
+                                  ? `${p.full_name || p.email} no longer has to change their password.`
+                                  : `${p.full_name || p.email} must choose a new password at next sign-in.`,
+                              )
+                            }
+                          >
+                            {p.must_change_password ? "Cancel force reset" : "Force reset"}
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    )}
                     <Button size="small" onClick={() => setResetting(p)} disabled={busyId === p.id || !p.active}>
                       Reset password
                     </Button>

@@ -10,6 +10,12 @@
 //   update { user_id, full_name?, roles? }         manage_staff
 //   set_active { user_id, active }                 manage_staff
 //   reset_password { user_id, password }           manage_staff
+//   set_force_reset { user_id, force }             manage_staff
+//   resend_confirmation { user_id, redirect_to? }  manage_staff
+//
+// New accounts must confirm their email before their first sign-in: they are created
+// unconfirmed and sent Supabase's "Confirm signup" email. Delivery to addresses outside
+// the Supabase team needs custom SMTP (Supabase → Authentication → Emails → SMTP).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ROLES = ["TECHNICIAN", "QA_REVIEWER", "LAB_MANAGER", "ADMIN"];
@@ -88,20 +94,43 @@ async function setRoles(userId: string, roles: string[]) {
   if (error) throw error;
 }
 
+async function sendConfirmation(email: string, redirectTo?: string) {
+  const { error } = await admin.auth.resend({
+    type: "signup",
+    email,
+    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
+  });
+  if (error) throw new HttpError(400, `Couldn't send the confirmation email: ${error.message}`);
+}
+
+function redirectTarget(value: unknown): string | undefined {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" || url.hostname === "localhost" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function listStaff() {
   const { data: profiles, error } = await admin.from("profiles").select("*").order("created_at");
   if (error) throw error;
   const { data: roleRows } = await admin.from("user_roles").select("user_id, role");
   const lastSignIn = new Map<string, string | null>();
+  const confirmedAt = new Map<string, string | null>();
   for (let page = 1; ; page++) {
     const { data } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
-    for (const u of data?.users || []) lastSignIn.set(u.id, u.last_sign_in_at ?? null);
+    for (const u of data?.users || []) {
+      lastSignIn.set(u.id, u.last_sign_in_at ?? null);
+      confirmedAt.set(u.id, u.email_confirmed_at ?? null);
+    }
     if (!data || data.users.length < 1000) break;
   }
   return profiles.map((p) => ({
     ...p,
     roles: (roleRows || []).filter((r) => r.user_id === p.id).map((r) => r.role).sort(),
     last_sign_in_at: lastSignIn.get(p.id) ?? null,
+    email_confirmed_at: confirmedAt.get(p.id) ?? null,
   }));
 }
 
@@ -129,10 +158,11 @@ async function handle(req: Request) {
       const roles = checkRoles(body.roles);
       const password = checkPassword(body.password);
       const fullName = String(body.full_name || "").trim();
+      const forceReset = body.force_reset !== false;
       const { data, error } = await admin.auth.admin.createUser({
         email,
         password,
-        email_confirm: true,
+        email_confirm: false,
         user_metadata: { full_name: fullName },
       });
       if (error) {
@@ -144,7 +174,7 @@ async function handle(req: Request) {
         id: userId,
         email,
         full_name: fullName,
-        must_change_password: true,
+        must_change_password: forceReset,
         created_by: me.id,
       });
       if (pError) {
@@ -152,7 +182,12 @@ async function handle(req: Request) {
         throw pError;
       }
       await setRoles(userId, roles);
-      return { ok: true, id: userId };
+      try {
+        await sendConfirmation(email, redirectTarget(body.redirect_to));
+        return { ok: true, id: userId, confirmation_sent: true };
+      } catch (err) {
+        return { ok: true, id: userId, confirmation_sent: false, warning: (err as Error).message };
+      }
     }
 
     case "update": {
@@ -191,6 +226,25 @@ async function handle(req: Request) {
       const { error } = await admin.auth.admin.updateUserById(userId, { password });
       if (error) throw new HttpError(400, error.message);
       await admin.from("profiles").update({ must_change_password: true }).eq("id", userId);
+      return { ok: true };
+    }
+
+    case "set_force_reset": {
+      const userId = String(body.user_id || "");
+      const { error } = await admin
+        .from("profiles")
+        .update({ must_change_password: body.force === true })
+        .eq("id", userId);
+      if (error) throw error;
+      return { ok: true };
+    }
+
+    case "resend_confirmation": {
+      const userId = String(body.user_id || "");
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      if (error || !data.user) throw new HttpError(404, "No such account.");
+      if (data.user.email_confirmed_at) throw new HttpError(400, "This email address is already confirmed.");
+      await sendConfirmation(data.user.email!, redirectTarget(body.redirect_to));
       return { ok: true };
     }
 
